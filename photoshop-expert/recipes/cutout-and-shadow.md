@@ -26,6 +26,8 @@
 ]
 ```
 
+**Small things** (a pen, a cup, headphones): place them about 1000 pixels tall, cut them out, and only then use layer.move with w to make them small. Photoshop finds the edge badly on a small photo.
+
 **Mistakes**
 - It floats: the contact shadow is missing, too light or too low.
 - It looks pasted on: light from the wrong side, or brighter whites than the rest. Change it with levels, or take another photo.
