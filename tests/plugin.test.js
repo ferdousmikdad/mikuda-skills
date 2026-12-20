@@ -115,6 +115,26 @@ test("new things go in front, also after a group or a clip was used", async () =
   assert.deepEqual([result.done[7].x, result.done[7].y], [0, 0]);
 });
 
+test("nothing comes between a layer and what is clipped to it", async () => {
+  const { ps, plans } = start();
+  const result = await plans.run({ work: 1, steps: [
+    fresh, box("a", { name: "A" }), box("in", { name: "In" }), { do: "layer.clip", layer: "in", inside: "a" },
+    { do: "layer.copy", as: "copy", layer: "a", name: "Copy" }, box("b", { name: "B" }), { do: "layer.order", layer: "b", above: "a" },
+  ] });
+  assert.equal(result.how, "finished", result.why);
+  const seen = (layers) => layers.map((each) => `${each.name}${each.isClippingMask ? "*" : ""}`);
+  const { layers } = ps.app.activeDocument;
+  assert.deepEqual(seen(layers), ["Copy", "B", "In*", "A", "Background"]);
+  const more = await plans.run({ work: 2, steps: [
+    box("in2", { name: "In2" }), { do: "layer.clip", layer: "in2", inside: "a" }, { do: "layer.order", layer: "a", above: "copy" },
+    { do: "layer.blur", layer: "a", radius: 2 }, { do: "layer.group", as: "g", layers: ["a"], name: "G" },
+  ] });
+  assert.equal(more.how, "finished", more.why);
+  assert.deepEqual(seen(layers), ["G", "Copy", "B", "Background"]);
+  assert.deepEqual(seen(layers[0].layers), ["In*", "In2*", "A"]);
+  assert.match((await plans.run({ work: 3, steps: [{ do: "layer.clip", layer: "b", inside: "b" }] })).why, /to itself/);
+});
+
 test("styles that Photoshop drops are noticed", async () => {
   const { plans } = start({ onPlay: (d) => (d._obj === "get" ? { layerEffects: {} } : null) });
   const result = await plans.run({ work: 1, steps: [fresh, { do: "style.set", layer: "ground", shadow: {} }] });

@@ -28,6 +28,8 @@ const plans = (font) => [
       inner_glow: { color: "#FFFFFF" }, color: { color: "#463A96", opacity: 10 }, gradient: { colors: ["#463A96", "#7B6CF0"] }, bevel: {} },
     { do: "shape.box", as: "stripe", x: 280, y: 500, w: 518, h: 20, fill: "#7B6CF0", name: "Stripe" },
     { do: "layer.clip", layer: "stripe", inside: "label" },
+    { do: "shape.box", as: "spot", x: 280, y: 470, w: 60, h: 20, fill: "#FFF000", name: "Spot" },
+    { do: "layer.clip", layer: "spot", inside: "label" },
     { do: "layer.copy", as: "second", layer: "label", dx: 0, dy: 700, name: "Second label" },
     { do: "layer.blend", layer: "second", opacity: 70, mode: "soft_light" },
     { do: "shape.box", as: "cut", x: 700, y: 950, w: 200, h: 200, fill: "#FFF000", name: "Cut" },
@@ -37,7 +39,7 @@ const plans = (font) => [
     { do: "layer.blur", layer: "far", radius: 12, angle: 30 },
     { do: "layer.move", layer: "far", w: 100, turn: 12 },
     { do: "layer.order", layer: "far", above: "ground" },
-    { do: "layer.group", as: "heading", layers: ["title", "role"], name: "Title" },
+    { do: "layer.group", as: "heading", layers: ["title", "role", "label"], name: "Title" },
     { do: "document.read" },
     { do: "document.picture", width: 700 },
     { do: "document.save_copy", file: "mikuda-test.psd" },
@@ -65,6 +67,20 @@ async function selfTest(plansRunner, work, seen = () => {}) {
     });
     if (tools.now && !made.includes(tools.now)) made.push(tools.now);
     results.push(result);
+    if (result.how === "finished" && steps[0].do === "document.new") {
+      // What only a look at the whole document can tell.
+      const { layers } = result.done.find((step) => step.do === "document.read");
+      const inside = layers.find((each) => each.name === "Title").layers;
+      const order = inside.map((each) => `${each.name}${each.clipped ? " (clipped)" : ""}`);
+      const at = order.indexOf("Label");
+      const held = order.slice(Math.max(0, at - 2), at).sort().join();
+      if (held !== "Spot (clipped),Stripe (clipped)") result.wrong = `clipped layers were let go: ${order.join(", ")}`;
+      // Making the document comes first; all the rest must be one undo.
+      const states = [...ps.app.activeDocument.historyStates].map((each) => each.name);
+      result.history = states;
+      if (states.indexOf("Mikuda") !== states.length - 1) result.wrong = result.wrong || `one undo does not take back the plan: ${states.join(", ")}`;
+      if (result.wrong) result.how = "wrong";
+    }
     if (result.how !== "finished") break;
   }
   // Close only what this test made.
@@ -78,7 +94,7 @@ async function selfTest(plansRunner, work, seen = () => {}) {
   tools.now = null;
   const bad = results.find((result) => result.how !== "finished");
   const untried = Object.keys(COMMANDS).filter((name) => !tried.has(name));
-  return { good: !bad && !untried.length, why: bad && `step ${bad.step}: ${bad.why}`, untried, picture, results };
+  return { good: !bad && !untried.length, why: bad && (bad.wrong || `step ${bad.step}: ${bad.why}`), untried, picture, results };
 }
 
 module.exports = { selfTest, plans };

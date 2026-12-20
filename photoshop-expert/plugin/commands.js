@@ -53,7 +53,7 @@ const COMMANDS = {
     run: async (t) => {
       const doc = t.doc();
       const tell = (item) => ({
-        id: item.id, name: item.name, kind: String(item.kind), shown: item.visible, ...t.where(item),
+        id: item.id, name: item.name, kind: String(item.kind), shown: item.visible, clipped: item.isClippingMask, ...t.where(item),
         ...(item.layers ? { layers: item.layers.map(tell) } : {}),
       });
       return { id: doc.id, width: doc.width, height: doc.height, layers: doc.layers.map(tell) };
@@ -79,9 +79,11 @@ const COMMANDS = {
     run: async (t, v) => {
       onePaint(v);
       await t.newDocument(v.name, v.width, v.height);
-      const first = t.doc().layers[0];
+      const first = t.doc().layers[0].id;
       const ground = await t.make(w.makeShape(null, v.gradient ? v : { fill: v.fill || "#FFFFFF" }));
-      await first.delete();
+      // Photoshop mostly puts the background in place of the empty layer.
+      const left = t.find((each) => each.id === first);
+      if (left && left.id !== ground.id) await left.delete();
       const made = t.made(ground, "Background");
       return { ...made, document: t.doc().id };
     },
@@ -226,7 +228,7 @@ const COMMANDS = {
     values: { layer: must(layer()), dx: num(-BIG, BIG, 0), dy: num(-BIG, BIG, 0), name: text(80) },
     run: async (t, v) => {
       const from = t.layer(v.layer);
-      const it = await from.duplicate();
+      const it = await t.copy(from);
       await t.shift(it, v.dx, v.dy);
       return t.made(it, v.name || `${from.name} copy`);
     },

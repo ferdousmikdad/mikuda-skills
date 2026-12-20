@@ -10,11 +10,11 @@ The plan is in Mikuda's repo, in `docs/skills`.
 
 ## The Photoshop plugin
 
-`photoshop-expert/plugin`, for Photoshop 2025 (26.0) and newer. It works only in documents it made or copied, never saves over a file, uses no network, and has no command that runs free code.
+`photoshop-expert/plugin`. Tried in Photoshop 2027 (28.0.1) on a Mac. It should load from 2025 (26.0) on, but older ones and Windows were not tried. It works only in documents it made or copied, never saves over a file, uses no network, and has no command that runs free code.
 
 **Try it with a panel:** install Adobe's UXP Developer Tool from Creative Cloud, choose Add Plugin, pick `photoshop-expert/plugin/manifest.json`, then Load. In Photoshop open Plugins > Mikuda and press Test.
 
-**Try it without a panel:** `node tools/live.js`, then open `out/live.psjs` in Photoshop and allow it. The answer is in `out/result.json`.
+**Try it without a panel:** `node tools/live.js`, then open `out/live.psjs` in Photoshop and allow it. The answer is in `out/result.json`. On a Mac, `tools/try.sh` does all of it.
 
 Both make a sample in a new document and close it without saving.
 

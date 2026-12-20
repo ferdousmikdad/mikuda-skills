@@ -29,13 +29,20 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
     }
     out() { const home = this.home(); home.splice(home.indexOf(this), 1); }
     async delete() { this.out(); }
-    async duplicate() {
+    async duplicate(before = this) {
       const copy = new Layer(this.doc, this.kind, `${this.name} copy`, { ...this.at });
-      const home = this.home();
-      home.splice(home.indexOf(this), 0, copy);
+      const home = before.home();
+      home.splice(home.indexOf(before), 0, copy);
+      // As the real one does: what was clipped to the copied layer is let go.
+      this.release();
       return copy;
     }
+    release() {
+      const list = this.home();
+      for (let at = list.indexOf(this) - 1; at >= 0 && list[at].isClippingMask; at -= 1) list[at].isClippingMask = false;
+    }
     async move(other, how) {
+      if (!this.isClippingMask) this.release();
       this.out();
       const home = other.home();
       home.splice(home.indexOf(other) + (how === "after" ? 1 : 0), 0, this);
@@ -44,7 +51,7 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
 
   class Doc {
     constructor(name, width, height) {
-      Object.assign(this, { id: next++, name, width, height, resolution: 72, layers: [], activeLayers: [], selection: { bounds: null } });
+      Object.assign(this, { id: next++, name, width, height, resolution: 72, layers: [], activeLayers: [], historyStates: [{ name: "New" }], selection: { bounds: null } });
       docs.push(this);
       app.activeDocument = this;
     }
@@ -73,6 +80,7 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
   docs.add = async ({ name, width, height }) => {
     const doc = new Doc(name, width, height);
     doc.layers.push(new Layer(doc, LayerKind.NORMAL, "Layer 1"));
+    doc.layers[0].empty = true;
     return doc;
   };
 
@@ -84,6 +92,8 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
     const home = active && active.home() ? active.home() : doc.layers;
     home.splice(active ? Math.max(0, home.indexOf(active)) : 0, 0, it);
     doc.activeLayers = [it];
+    // As the real one does: an empty layer is used up.
+    doc.layers.filter((each) => each.empty).forEach((each) => each.out());
     return it;
   };
   const byId = (target) => {
@@ -148,7 +158,7 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
         return job({
           isCancelled: false,
           hostControl: {
-            async suspendHistory({ documentID }) { log.history.push(`hold ${documentID}`); return documentID; },
+            async suspendHistory({ documentID, name }) { docs.find((each) => each.id === documentID).historyStates.push({ name }); log.history.push(`hold ${documentID}`); return documentID; },
             async resumeHistory(id, keep) { log.history.push(`release ${id} ${keep}`); },
           },
         });

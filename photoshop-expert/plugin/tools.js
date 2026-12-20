@@ -104,20 +104,83 @@ class Tools {
     await this.play({ _obj: "select", _target: w.byId(it.id), makeVisible: false });
   }
 
+  // The layers beside this one, front to back.
+  beside(it) {
+    const look = (list) => {
+      if (list.some((each) => each.id === it.id)) return [...list];
+      for (const each of list) {
+        const inside = each.layers && look(each.layers);
+        if (inside) return inside;
+      }
+      return null;
+    };
+    return look(this.doc().layers);
+  }
+
+  // The layers clipped to this one, back to front.
+  riders(it) {
+    const list = this.beside(it);
+    const found = [];
+    if (it.isClippingMask) return found;
+    for (let at = list.findIndex((each) => each.id === it.id) - 1; at >= 0 && list[at].isClippingMask; at -= 1) found.push(list[at]);
+    return found;
+  }
+
+  // Photoshop lets clipped layers go when the one below is copied or moved.
+  // This puts them back, in the same order.
+  async keep(it, riders) {
+    const { PLACEBEFORE } = this.ps.constants.ElementPlacement;
+    let below = it;
+    for (const rider of riders) {
+      const list = this.beside(below);
+      const at = list.findIndex((each) => each.id === below.id);
+      if (at < 1 || list[at - 1].id !== rider.id) await rider.move(below, PLACEBEFORE);
+      await this.hold(rider);
+      below = rider;
+    }
+  }
+
+  async hold(it) {
+    if (it.isClippingMask) return;
+    await this.select(it);
+    await this.play({ _obj: "groupEvent", _target: w.byId(it.id) });
+    if (!it.isClippingMask) throw new Error("Photoshop did not clip the layer");
+  }
+
+  // Never between a layer and what is clipped to it.
   async put(it, other, above) {
     const to = this.ps.constants.ElementPlacement;
-    await it.move(other, above ? to.PLACEBEFORE : to.PLACEAFTER);
+    const riders = this.riders(it);
+    const others = above ? this.riders(other).filter((each) => each.id !== it.id) : [];
+    if (above) await it.move(others.length ? others[others.length - 1] : other, to.PLACEBEFORE);
+    else await it.move(other, to.PLACEAFTER);
+    await this.keep(it, riders);
+    await this.keep(other, others);
+  }
+
+  async copy(it) {
+    const riders = this.riders(it);
+    const top = riders.length ? riders[riders.length - 1] : it;
+    const made = await it.duplicate(top, this.ps.constants.ElementPlacement.PLACEBEFORE);
+    await this.keep(it, riders);
+    return made;
   }
 
   async group(layers, name) {
     const doc = await this.front();
-    return doc.createLayerGroup({ name, fromLayers: layers });
+    const sets = layers.map((each) => [each, this.riders(each)]);
+    const all = new Map(sets.flatMap(([each, riders]) => [each, ...riders]).map((each) => [each.id, each]));
+    const made = await doc.createLayerGroup({ name, fromLayers: [...all.values()] });
+    for (const [each, riders] of sets) await this.keep(each, riders);
+    return made;
   }
 
   async clip(it, below) {
-    await this.put(it, below, true);
-    await this.select(it);
-    if (!it.isClippingMask) await this.play({ _obj: "groupEvent", _target: w.byId(it.id) });
+    if (it.id === below.id) throw new Refused("a layer cannot be clipped to itself");
+    const riders = this.riders(below).filter((each) => each.id !== it.id);
+    await it.move(below, this.ps.constants.ElementPlacement.PLACEBEFORE);
+    await this.hold(it);
+    await this.keep(below, [it, ...riders]);
   }
 
   async transform(it, wide, tall, turn, dx, dy) {
@@ -161,12 +224,14 @@ class Tools {
   async smart(it) {
     if (it.kind === this.ps.constants.LayerKind.SMARTOBJECT) return it;
     const { id: old, name } = it;
+    const riders = this.riders(it);
     await this.select(it);
     await this.play({ _obj: "newPlacedLayer" });
     const made = this.doc().activeLayers[0];
     made.name = name;
     const names = this.mine.get(this.doc().id);
     for (const [as, id] of names) if (id === old) names.set(as, made.id);
+    await this.keep(made, riders);
     return made;
   }
 
