@@ -258,7 +258,8 @@ const COMMANDS = {
     run: async (t, v) => {
       const it = t.layer(v.layer);
       await t.select(it);
-      await t.play({ _obj: "autoCutout", sampleAllLayers: false });
+      // What lies behind a photo would confuse Photoshop about its main thing.
+      await t.alone(it, () => t.play({ _obj: "autoCutout", sampleAllLayers: false }));
       if (!t.selection()) throw new Error("Photoshop found no main thing in this photo");
       await t.maskFromSelection();
       return t.told(it);

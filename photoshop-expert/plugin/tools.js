@@ -97,7 +97,34 @@ class Tools {
     const it = this.find((each) => !before.has(each.id));
     if (!it) throw new Error("Photoshop made nothing");
     if (doc.layers[0].id !== it.id) await this.put(it, doc.layers[0], true);
+    await this.free(it);
     return it;
+  }
+
+  // Photoshop clips a new layer when the one below it is clipped.
+  async free(it) {
+    if (!it.isClippingMask) return;
+    await this.select(it);
+    await this.play({ _obj: "ungroup", _target: w.byId(it.id) });
+    if (it.isClippingMask) throw new Error("Photoshop did not let the new layer stand on its own");
+  }
+
+  // Do something to one layer while nothing else can be seen.
+  async alone(it, work) {
+    const holds = (each) => each.id === it.id || (each.layers || []).some(holds);
+    const hidden = [];
+    const hide = (list) => {
+      for (const each of list) {
+        if (!holds(each)) { if (each.visible) hidden.push(each); } else if (each.id !== it.id) hide(each.layers);
+      }
+    };
+    hide(this.doc().layers);
+    try {
+      for (const each of hidden) each.visible = false;
+      return await work();
+    } finally {
+      for (const each of hidden) each.visible = true;
+    }
   }
 
   async select(it) {

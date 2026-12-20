@@ -144,6 +144,31 @@ test("nothing comes between a layer and what is clipped to it", async () => {
   assert.match((await plans.run({ work: 3, steps: [{ do: "layer.clip", layer: "b", inside: "b" }] })).why, /to itself/);
 });
 
+test("a new layer is never clipped by what was made before it", async () => {
+  const { ps, plans } = start();
+  const result = await plans.run({ work: 1, steps: [
+    fresh, box("a", { name: "A" }), { do: "layer.adjust", layer: "a", hue: { saturation: -50 }, name: "Calm" }, box("b", { name: "B" }),
+  ] });
+  assert.equal(result.how, "finished", result.why);
+  const seen = ps.app.activeDocument.layers.map((each) => `${each.name}${each.isClippingMask ? "*" : ""}`);
+  assert.deepEqual(seen, ["B", "Calm*", "A", "Background"]);
+});
+
+test("a photo is cut out with nothing else in sight, and all comes back", async () => {
+  for (const fails of [false, true]) {
+    let seen;
+    const world = start({ onPlay: (d) => {
+      if (d._obj !== "autoCutout") return null;
+      seen = world.ps.app.activeDocument.layers.filter((each) => each.visible).map((each) => each.name);
+      return fails ? { _obj: "error", message: "no subject" } : null;
+    } });
+    const result = await world.plans.run({ work: 1, steps: [fresh, box("a", { name: "A" }), box("b", { name: "B" }), { do: "photo.cutout", layer: "a" }] });
+    assert.equal(result.how, fails ? "failed" : "finished", result.why);
+    assert.deepEqual(seen, ["A"]);
+    assert.ok(world.ps.app.activeDocument.layers.every((each) => each.visible));
+  }
+});
+
 test("styles that Photoshop drops are noticed", async () => {
   const { plans } = start({ onPlay: (d) => (d._obj === "get" ? { layerEffects: {} } : null) });
   const result = await plans.run({ work: 1, steps: [fresh, { do: "style.set", layer: "ground", shadow: {} }] });

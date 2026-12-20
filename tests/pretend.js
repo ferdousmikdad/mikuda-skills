@@ -90,7 +90,10 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
     const it = new Layer(doc, kind, name, at);
     const active = doc.activeLayers[0];
     const home = active && active.home() ? active.home() : doc.layers;
-    home.splice(active ? Math.max(0, home.indexOf(active)) : 0, 0, it);
+    const spot = active ? Math.max(0, home.indexOf(active)) : 0;
+    // As the real one does: what is made on top of a clipped layer is clipped too.
+    it.isClippingMask = Boolean(home[spot] && home[spot].isClippingMask);
+    home.splice(spot, 0, it);
     doc.activeLayers = [it];
     // As the real one does: an empty layer is used up.
     doc.layers.filter((each) => each.empty).forEach((each) => each.out());
@@ -146,6 +149,7 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
       app.activeDocument.activeLayers = [it];
     },
     groupEvent(d) { byId(d._target).isClippingMask = true; },
+    ungroup(d) { byId(d._target).isClippingMask = false; },
     feather() {}, gaussianBlur() {}, motionBlur() {},
   };
 
