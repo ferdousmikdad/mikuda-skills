@@ -8,7 +8,7 @@ const refuse = (where, why) => {
 };
 
 const num = (min, max, fallback) => ({
-  tell: `${min}..${max}`,
+  tell: `${min} to ${max}`,
   fallback,
   check(value, where) {
     if (typeof value !== "number" || !Number.isFinite(value)) refuse(where, "must be a number");

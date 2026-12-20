@@ -4,11 +4,20 @@ Extra skills for [Mikuda](https://github.com/ferdousmikdad/Mikuda), for those wh
 
 | Skill | What it does | State |
 |---|---|---|
-| `photoshop-expert` | Studies a banner and builds a new one like it in Photoshop | Being built: the plugin's first 25 commands, the guide, 7 recipes and one example, and the connection to Mikuda (not yet tried in real Photoshop) |
+| `photoshop-expert` | Studies a banner and builds a new one like it in Photoshop | Being built: the plugin's first 25 commands, the guide, 7 recipes and one example, and the script Mikuda opens in Photoshop |
 
 The plan is in Mikuda's repo, in `docs/skills`.
 
-## The Photoshop plugin
+## The Photoshop script
+
+`photoshop-expert/script.js` is the one file Mikuda opens in Photoshop: nothing to install. `node tools/build.js` makes it, and `recipes/commands.md`, from `plugin/` and `script/`. Run it after every change there; a test checks it. It was tried in Photoshop 2027 on a Mac.
+
+Until Mikuda can get it by itself: `mikuda skill add <this folder>/photoshop-expert`, then Settings, Skills.
+
+## The Photoshop plugin: a spare
+
+Mikuda does not use it now. It shares the commands with the script.
+
 
 `photoshop-expert/plugin`. Tried in Photoshop 2027 (28.0.1) on a Mac. It should load from 2025 (26.0) on, but older ones and Windows were not tried. It works only in documents it made or copied, never saves over a file, talks only to the Mikuda on this computer, and has no command that runs free code.
 

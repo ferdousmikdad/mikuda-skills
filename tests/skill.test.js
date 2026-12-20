@@ -9,7 +9,8 @@ const { tryDesigns } = require(path.join(skill, "plugin/selftest.js"));
 const { pretend } = require("./pretend.js");
 
 const read = (name) => fs.readFileSync(path.join(skill, name), "utf8");
-const recipes = fs.readdirSync(path.join(skill, "recipes"));
+// The list of commands is made by tools/build.js.
+const recipes = fs.readdirSync(path.join(skill, "recipes")).filter((each) => each !== "commands.md");
 const fonts = ["Arial-Black", "Arial-BoldMT", "ArialMT"];
 const start = () => {
   const world = pretend({ fonts });
@@ -50,8 +51,10 @@ test("the example design runs with the stand-ins, named and in groups", async ()
 });
 
 test("no line looks like a private number, or Mikuda would leave it out", () => {
-  for (const name of ["guide.md", "sources.md", ...recipes.map((each) => `recipes/${each}`)]) {
+  for (const name of ["guide.md", "sources.md", "recipes/commands.md", ...recipes.map((each) => `recipes/${each}`)]) {
     assert.doesNotMatch(read(name), /\d(?:[ .-]*\d){8}/, name);
+    assert.doesNotMatch(read(name), /\b(password|secret|token|pin)\b/i, name);
+    for (const word of read(name).split(/\s+/)) assert.ok([...word].length < 20 || !/\d/.test(word) || !/[a-z]/i.test(word) || /[\\/]/.test(word), `${name}: ${word}`);
   }
 });
 
