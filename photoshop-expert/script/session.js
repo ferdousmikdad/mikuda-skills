@@ -109,14 +109,16 @@ class Session {
   }
 
   // Only these two. Nothing here can run anything but a checked plan.
-  async answer({ do: what, number, work, steps }) {
+  async answer({ do: what, number, work, steps, person }) {
     const send = (more) => void this.tell({ number, ...more }).catch(() => {});
     if (what === "plan") {
       const { done, ...result } = await this.plans.run({ work, steps }, (step) => send({ step }));
       await this.tell({ number, result, mine: this.mine() });
     } else if (what === "test") {
-      const { good, why, stopped, untried } = await selfTest(this.plans, work, (step) => send({ step: { do: step.do } }));
-      await this.tell({ number, result: { good, why, stopped, untried } });
+      // Only a plain file name in Mikuda's own folder, as photo.place checks.
+      const photo = typeof person === "string" && /^[\w-]{1,60}\.(jpg|png)$/.test(person) ? person : null;
+      const { good, why, stopped, untried, banner } = await selfTest(this.plans, work, (step) => send({ step: { do: step.do } }), photo);
+      await this.tell({ number, result: { good, why, stopped, untried, banner }, mine: this.mine() });
     }
   }
 }
