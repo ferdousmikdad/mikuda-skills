@@ -2,6 +2,7 @@
 
 const { Refused } = require("./check.js");
 const w = require("./words.js");
+const { pull } = require("./light.js");
 
 const busy = "Photoshop is busy: close the open box or finish typing, then try again";
 
@@ -61,6 +62,20 @@ class Tools {
     const it = id !== undefined && this.find((each) => each.id === id);
     if (!it) throw new Refused(`there is no layer ${JSON.stringify(which)}`);
     return it;
+  }
+
+  // Every photo that can be seen, also inside groups.
+  photos() {
+    const all = [];
+    const look = (list) => {
+      for (const each of list) {
+        if (!each.visible) continue;
+        if (each.layers) look(each.layers);
+        else if (each.kind === this.ps.constants.LayerKind.SMARTOBJECT && !each.isClippingMask) all.push(each);
+      }
+    };
+    look(this.doc().layers);
+    return all;
   }
 
   name(as, id) {
@@ -239,6 +254,103 @@ class Tools {
   selection() {
     const b = this.doc().selection.bounds;
     return b && b.right > b.left ? b : null;
+  }
+
+  // Everything the same colour as the photo's corners, then the rest.
+  async pickPlain(it, like) {
+    // The corners of what can be seen: a large photo may go past the document.
+    const all = this.where(it);
+    const { width, height } = this.doc();
+    const [left, top] = [Math.max(0, all.x), Math.max(0, all.y)];
+    const [right, bottom] = [Math.min(width, all.x + all.w), Math.min(height, all.y + all.h)];
+    if (right - left < 8 || bottom - top < 8) throw new Refused("the photo is outside the document");
+    const inset = Math.max(2, Math.min(right - left, bottom - top) * 0.015);
+    const spots = [[left + inset, top + inset], [right - inset, top + inset], [left + inset, bottom - inset], [right - inset, bottom - inset]];
+    for (const [index, [x, y]] of spots.entries()) {
+      await this.play({
+        _obj: index ? "addTo" : "set", _target: [{ _ref: "channel", _property: "selection" }],
+        to: { _obj: "paint", horizontal: w.px(x), vertical: w.px(y) }, tolerance: Math.round(like), antiAlias: true, contiguous: true, merged: false,
+      });
+    }
+    await this.play({ _obj: "inverse" });
+    await this.play({ _obj: "contract", by: w.px(1), selectionModifyEffectAtCanvasBounds: false });
+    await this.play({ _obj: "feather", radius: w.px(0.6) });
+  }
+
+  // A layer of dots made here. With 4 parts the last one is how much they show.
+  async dots({ dots, left = 0, top = 0, width, height }) {
+    const doc = await this.front();
+    const before = new Set();
+    this.find((each) => void before.add(each.id));
+    await doc.createLayer({ name: "Dots" });
+    const it = this.find((each) => !before.has(each.id));
+    if (!it) throw new Error("Photoshop made nothing");
+    const { imaging } = this.ps;
+    const imageData = await imaging.createImageDataFromBuffer(dots, {
+      width, height, components: dots.length / (width * height), chunky: true, colorProfile: "sRGB IEC61966-2.1", colorSpace: "RGB",
+    });
+    try {
+      await imaging.putPixels({ documentID: doc.id, layerID: it.id, imageData, replace: true, targetBounds: { left, top } });
+    } finally {
+      imageData.dispose();
+    }
+    if (doc.layers[0].id !== it.id) await this.put(it, doc.layers[0], true);
+    await this.free(it);
+    return it;
+  }
+
+  async read(ask) {
+    const { imageData } = await ask;
+    try {
+      return { data: await imageData.getData({ chunky: true }), parts: imageData.components, width: imageData.width, height: imageData.height };
+    } finally {
+      imageData.dispose();
+    }
+  }
+
+  // Photoshop has a step for this (transform with four corners), but it does
+  // nothing when a script asks. So the dots are moved here.
+  async corners(it, to, name) {
+    const b = this.where(it);
+    const side = (a, c) => Math.hypot(to[a].x - to[c].x, to[a].y - to[c].y);
+    const wide = Math.max(side(0, 1), side(3, 2)) / b.w;
+    const tall = Math.max(side(0, 3), side(1, 2)) / b.h;
+    const scale = Math.min(1, Math.max(wide, tall) * 1.5);
+    const seen = await this.read(this.ps.imaging.getPixels({
+      documentID: this.doc().id, layerID: it.id, componentSize: 8,
+      sourceBounds: { left: Math.round(b.x), top: Math.round(b.y), right: Math.round(b.x + b.w), bottom: Math.round(b.y + b.h) },
+      targetSize: { width: Math.max(1, Math.round(b.w * scale)), height: Math.max(1, Math.round(b.h * scale)) },
+    }));
+    const made = await this.dots(pull(seen, to));
+    made.name = name;
+    await this.put(made, it, true);
+    const names = this.mine.get(this.doc().id);
+    for (const [as, id] of names) if (id === it.id) names.set(as, made.id);
+    await it.delete();
+    return made;
+  }
+
+  // Small pictures as [red, green, blue] dots, to measure and not to show.
+  async measure(it) {
+    const doc = this.doc();
+    const { imaging } = this.ps;
+    const b = this.where(it);
+    const from = { left: Math.max(0, Math.floor(b.x)), top: Math.max(0, Math.floor(b.y)), right: Math.min(doc.width, Math.ceil(b.x + b.w)), bottom: Math.min(doc.height, Math.ceil(b.y + b.h)) };
+    if (from.right - from.left < 8 || from.bottom - from.top < 8) return null;
+    const targetSize = { width: Math.min(160, from.right - from.left) };
+    targetSize.height = Math.max(1, Math.round((targetSize.width * (from.bottom - from.top)) / (from.right - from.left)));
+    const dots = ({ data, parts }) => Array.from({ length: data.length / parts }, (_, at) => [data[at * parts], data[at * parts + 1], data[at * parts + 2]]);
+    const all = { documentID: doc.id, componentSize: 8 };
+    const seen = await this.read(imaging.getPixels({ ...all, sourceBounds: from, targetSize, applyAlpha: true }));
+    const whole = await this.read(imaging.getPixels({ ...all, targetSize: { width: 120 }, applyAlpha: true }));
+    let mask = null;
+    try {
+      mask = await this.read(imaging.getLayerMask({ documentID: doc.id, layerID: it.id, kind: "user", sourceBounds: from, targetSize }));
+    } catch { /* it has no mask: all of it counts */ }
+    const wide = (size, data) => (x, y) => data[Math.min(size.height - 1, Math.floor((y * size.height) / seen.height)) * size.width + Math.min(size.width - 1, Math.floor((x * size.width) / seen.width))];
+    const shown = mask ? wide(mask, mask.data) : () => 255;
+    const its = dots(seen).filter((_, at) => shown(at % seen.width, Math.floor(at / seen.width)) > 235);
+    return { its, whole: dots(whole), masked: !!mask, part: (its.length / (seen.width * seen.height)) * (((from.right - from.left) * (from.bottom - from.top)) / (doc.width * doc.height)) };
   }
 
   async maskFromSelection() {

@@ -45,6 +45,7 @@ const filling = ({ fill, gradient: blend }) =>
       }
     : { _obj: "solidColorLayer", color: rgb(fill) };
 
+const polygon = (points) => ({ _obj: "polygon", points: points.map(({ x, y }) => ({ _obj: "paint", horizontal: px(x), vertical: px(y) })) });
 const rectangle = ({ x, y, w, h }) => ({ top: px(y), left: px(x), bottom: px(y + h), right: px(x + w) });
 
 const lineStyle = ({ color, width, dash, inside }) => ({
@@ -210,7 +211,22 @@ const effectKeys = (wanted) => Object.entries(wanted).map(([name, values]) => EF
 
 const custom = pick("presetKindType", "presetKindCustom");
 const whole = { _ref: "channel", _enum: "channel", _value: "composite" };
-const adjustment = ({ hue, levels, curve }) => {
+const bent = (curve) => curve.map(({ from, to }) => ({ _obj: "paint", horizontal: from, vertical: to }));
+// One curve for red, one for green, one for blue.
+const threeCurves = (curves) => ({
+  _obj: "curves", presetKind: custom,
+  adjustment: ["red", "green", "blue"].map((name, at) => ({
+    _obj: "curvesAdjustment", channel: { _ref: "channel", _enum: "channel", _value: name }, curve: bent(curves[at]),
+  })),
+});
+const adjustment = ({ hue, levels, curve, balance }) => {
+  if (balance) {
+    const part = ({ red, green, blue } = { red: 0, green: 0, blue: 0 }) => [red, green, blue];
+    return {
+      _obj: "colorBalance", shadowLevels: part(balance.shadows), midtoneLevels: part(balance.middle),
+      highlightLevels: part(balance.lights), preserveLuminosity: true,
+    };
+  }
   if (hue) {
     return {
       _obj: "hueSaturation", presetKind: custom, colorize: false,
@@ -227,12 +243,12 @@ const adjustment = ({ hue, levels, curve }) => {
     _obj: "curves", presetKind: custom,
     adjustment: [{
       _obj: "curvesAdjustment", channel: whole,
-      curve: curve.map(({ from, to }) => ({ _obj: "paint", horizontal: from, vertical: to })),
+      curve: bent(curve),
     }],
   };
 };
 
 module.exports = {
-  px, percent, degrees, pick, byId, rgb, MODES, rectangle, lineStyle, makeShape, box, ellipse, path, smooth, arrowHead,
-  makeText, effects, effectKeys, adjustment,
+  px, percent, degrees, pick, byId, rgb, MODES, rectangle, polygon, lineStyle, makeShape, box, ellipse, path, smooth, arrowHead,
+  makeText, effects, effectKeys, adjustment, threeCurves,
 };

@@ -160,6 +160,7 @@ const filling = ({ fill, gradient: blend }) =>
       }
     : { _obj: "solidColorLayer", color: rgb(fill) };
 
+const polygon = (points) => ({ _obj: "polygon", points: points.map(({ x, y }) => ({ _obj: "paint", horizontal: px(x), vertical: px(y) })) });
 const rectangle = ({ x, y, w, h }) => ({ top: px(y), left: px(x), bottom: px(y + h), right: px(x + w) });
 
 const lineStyle = ({ color, width, dash, inside }) => ({
@@ -325,7 +326,22 @@ const effectKeys = (wanted) => Object.entries(wanted).map(([name, values]) => EF
 
 const custom = pick("presetKindType", "presetKindCustom");
 const whole = { _ref: "channel", _enum: "channel", _value: "composite" };
-const adjustment = ({ hue, levels, curve }) => {
+const bent = (curve) => curve.map(({ from, to }) => ({ _obj: "paint", horizontal: from, vertical: to }));
+// One curve for red, one for green, one for blue.
+const threeCurves = (curves) => ({
+  _obj: "curves", presetKind: custom,
+  adjustment: ["red", "green", "blue"].map((name, at) => ({
+    _obj: "curvesAdjustment", channel: { _ref: "channel", _enum: "channel", _value: name }, curve: bent(curves[at]),
+  })),
+});
+const adjustment = ({ hue, levels, curve, balance }) => {
+  if (balance) {
+    const part = ({ red, green, blue } = { red: 0, green: 0, blue: 0 }) => [red, green, blue];
+    return {
+      _obj: "colorBalance", shadowLevels: part(balance.shadows), midtoneLevels: part(balance.middle),
+      highlightLevels: part(balance.lights), preserveLuminosity: true,
+    };
+  }
   if (hue) {
     return {
       _obj: "hueSaturation", presetKind: custom, colorize: false,
@@ -342,15 +358,212 @@ const adjustment = ({ hue, levels, curve }) => {
     _obj: "curves", presetKind: custom,
     adjustment: [{
       _obj: "curvesAdjustment", channel: whole,
-      curve: curve.map(({ from, to }) => ({ _obj: "paint", horizontal: from, vertical: to })),
+      curve: bent(curve),
     }],
   };
 };
 
 module.exports = {
-  px, percent, degrees, pick, byId, rgb, MODES, rectangle, lineStyle, makeShape, box, ellipse, path, smooth, arrowHead,
-  makeText, effects, effectKeys, adjustment,
+  px, percent, degrees, pick, byId, rgb, MODES, rectangle, polygon, lineStyle, makeShape, box, ellipse, path, smooth, arrowHead,
+  makeText, effects, effectKeys, adjustment, threeCurves,
 };
+},
+"light.js": (module, require) => {
+// Sums about colour and shape, with no Photoshop in them.
+
+const CHANNELS = ["red", "green", "blue"];
+const keep = (value, least, most) => Math.min(most, Math.max(least, value));
+const bright = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b;
+const mean = (all) => CHANNELS.map((_, at) => all.reduce((sum, each) => sum + each[at], 0) / all.length);
+// Above 0 is warm (orange), below 0 is cold (blue).
+const warmth = (rgb) => (rgb[0] - rgb[2]) / Math.max(1, bright(rgb));
+
+// The colour of the light on a thing: its lighter parts, but not the burnt ones.
+const lightOn = (pixels) => {
+  const good = pixels.filter((each) => Math.max(...each) < 251 && bright(each) > 24).sort((a, b) => bright(a) - bright(b));
+  if (good.length < 12) return null;
+  return mean(good.slice(Math.floor(good.length * 0.6), Math.ceil(good.length * 0.96)));
+};
+
+// What that light should be here: nearly white, with a little of the ground.
+// People and clothes are a little warm by nature, so a little is left.
+const wanted = (ground) => {
+  const level = Math.max(1, bright(ground));
+  const natural = [1.06, 0.98, 0.95];
+  return natural.map((each, at) => each * (1 + 0.09 * keep(ground[at] / level - 1, -1, 1)));
+};
+
+// How far off the light is, from 0. Above 0 is too warm.
+const offBy = (light, ground) => warmth(light) - warmth(wanted(ground).map((each) => each * 100));
+
+// One curve for each channel that brings the light to what is wanted.
+const matchCurves = (light, ground, strength) => {
+  const level = bright(light);
+  const aim = wanted(ground);
+  return CHANNELS.map((_, at) => {
+    const gain = keep((level * aim[at]) / Math.max(1, light[at]), 0.55, 1.8) ** (strength / 100);
+    const low = Math.round(ground[at] * 0.05 * (strength / 100));
+    const curve = [{ from: 0, to: low }];
+    // Bends back to white, so bright places do not get flat.
+    for (const from of [64, 128, 192]) curve.push({ from, to: Math.round(keep(low + from * (1 + (gain - 1) * (gain > 1 ? 1 - from / 340 : 1)), 0, 254)) });
+    curve.push({ from: 255, to: Math.round(gain >= 1 ? 252 : 252 * gain ** 0.35) });
+    return curve;
+  });
+};
+
+// Grey dots for a ground that is not flat, the same every time.
+const texture = (kind, width, height, strength) => {
+  const SIZES = { wall: [[260, 0.9], [90, 0.8], [30, 0.5], [8, 0.4], [3, 0.5], [1, 0.8]], paper: [[14, 0.5], [4, 0.8], [1, 0.6]], grain: [[1, 1.4]] }[kind];
+  let seed = 7;
+  const next = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296 - 0.5;
+  };
+  const sum = new Float32Array(width * height);
+  for (const [size, weight] of SIZES) {
+    const wide = Math.ceil(width / size) + 2;
+    const grid = Float32Array.from({ length: wide * (Math.ceil(height / size) + 2) }, next);
+    for (let y = 0; y < height; y += 1) {
+      const row = Math.floor(y / size);
+      const down = y / size - row;
+      for (let x = 0; x < width; x += 1) {
+        if (size === 1) { sum[y * width + x] += grid[row * wide + x] * weight; continue; }
+        const at = Math.floor(x / size);
+        const over = x / size - at;
+        const a = row * wide + at;
+        const sx = over * over * (3 - 2 * over);
+        const sy = down * down * (3 - 2 * down);
+        const top = grid[a] + (grid[a + 1] - grid[a]) * sx;
+        const low = grid[a + wide] + (grid[a + wide + 1] - grid[a + wide]) * sx;
+        sum[y * width + x] += (top + (low - top) * sy) * weight;
+      }
+    }
+  }
+  const dots = new Uint8Array(width * height * 3);
+  for (let at = 0; at < sum.length; at += 1) dots.fill(keep(Math.round(128 + sum[at] * strength * 1.6), 0, 255), at * 3, at * 3 + 3);
+  return dots;
+};
+
+// Where two pieces of line cross, or nothing.
+const cross = (a, b, c, d) => {
+  const [rx, ry, sx, sy] = [b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y];
+  const over = rx * sy - ry * sx;
+  if (Math.abs(over) < 1e-9) return null;
+  const t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / over;
+  const u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / over;
+  return t > 0 && t < 1 && u > 0 && u < 1 ? { x: a.x + t * rx, y: a.y + t * ry } : null;
+};
+
+// The inner side of a tight bend runs over itself in a loop. Cut it out.
+const withoutLoops = (line) => {
+  const good = [line[0]];
+  for (let at = 0; at < line.length - 1; at += 1) {
+    let met = null;
+    for (let other = Math.min(line.length - 2, at + 150); other > at + 1 && !met; other -= 1) {
+      const spot = cross(good[good.length - 1], line[at + 1], line[other], line[other + 1]);
+      if (spot) met = { spot, other };
+    }
+    if (met) {
+      good.push(met.spot);
+      at = met.other;
+    }
+    good.push(line[at + 1]);
+  }
+  return good;
+};
+
+// The outline of a band along a curve. points are {x, y, width}. from and to
+// say which part of the width: -1 is one side, 1 the other.
+const band = (points, from = -1, to = 1) => {
+  const STEPS = 60;
+  const line = [];
+  const at = (index) => points[keep(index, 0, points.length - 1)];
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const [a, b, c, d] = [at(index - 1), at(index), at(index + 1), at(index + 2)];
+    for (let step = 0; step < STEPS || (index === points.length - 2 && step === STEPS); step += 1) {
+      const t = step / STEPS;
+      const mix = (key) => 0.5 * (2 * b[key] + (c[key] - a[key]) * t + (2 * a[key] - 5 * b[key] + 4 * c[key] - d[key]) * t * t + (3 * b[key] - a[key] - 3 * c[key] + d[key]) * t ** 3);
+      const ease = t * t * (3 - 2 * t);
+      line.push({ x: mix("x"), y: mix("y"), half: (b.width + (c.width - b.width) * ease) / 2 });
+    }
+  }
+  const side = (part) => withoutLoops(line.map(({ x, y, half }, index) => {
+    const before = line[Math.max(0, index - 1)];
+    const after = line[Math.min(line.length - 1, index + 1)];
+    const way = Math.atan2(after.y - before.y, after.x - before.x);
+    return { x: x - Math.sin(way) * half * part, y: y + Math.cos(way) * half * part };
+  }));
+  return [...side(from), ...side(to).reverse()];
+};
+
+// Which place of a picture (0 to 1 each way) comes to a place in the document.
+const homeOf = (corners) => {
+  const [a, b, c, d] = corners;
+  const [dx1, dy1, dx2, dy2] = [b.x - c.x, b.y - c.y, d.x - c.x, d.y - c.y];
+  const [sx, sy] = [a.x - b.x + c.x - d.x, a.y - b.y + c.y - d.y];
+  const under = dx1 * dy2 - dx2 * dy1;
+  const g = (sx * dy2 - dx2 * sy) / under;
+  const h = (dx1 * sy - sx * dy1) / under;
+  const m = [b.x - a.x + g * b.x, d.x - a.x + h * d.x, a.x, b.y - a.y + g * b.y, d.y - a.y + h * d.y, a.y, g, h, 1];
+  const back = [
+    m[4] - m[5] * m[7], m[2] * m[7] - m[1], m[1] * m[5] - m[2] * m[4],
+    m[5] * m[6] - m[3], m[0] - m[2] * m[6], m[2] * m[3] - m[0] * m[5],
+    m[3] * m[7] - m[4] * m[6], m[1] * m[6] - m[0] * m[7], m[0] * m[4] - m[1] * m[3],
+  ];
+  return (x, y) => {
+    const w = back[6] * x + back[7] * y + back[8];
+    return [(back[0] * x + back[1] * y + back[2]) / w, (back[3] * x + back[4] * y + back[5]) / w];
+  };
+};
+
+// Four corners, in order round the shape, with no corner pushed in.
+const isRound = (corners) => {
+  const turns = corners.map((a, at) => {
+    const [b, c] = [corners[(at + 1) % 4], corners[(at + 2) % 4]];
+    return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+  });
+  return turns.every((each) => each > 1) || turns.every((each) => each < -1);
+};
+
+// Pull a picture ({data, parts, width, height}) to four corners. Gives dots
+// with a soft edge, and where they belong.
+const pull = ({ data, parts, width, height }, corners) => {
+  const xs = corners.map((each) => each.x);
+  const ys = corners.map((each) => each.y);
+  const [left, top] = [Math.floor(Math.min(...xs)), Math.floor(Math.min(...ys))];
+  const [wide, tall] = [Math.ceil(Math.max(...xs)) - left, Math.ceil(Math.max(...ys)) - top];
+  const home = homeOf(corners);
+  const dots = new Uint8Array(wide * tall * 4);
+  const SPOTS = [0.17, 0.5, 0.83];
+  const sum = [0, 0, 0, 0];
+  for (let y = 0; y < tall; y += 1) {
+    for (let x = 0; x < wide; x += 1) {
+      sum.fill(0);
+      for (const down of SPOTS) {
+        for (const over of SPOTS) {
+          const [u, v] = home(left + x + over, top + y + down);
+          if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) continue;
+          const [px, py] = [keep(u * width - 0.5, 0, width - 1), keep(v * height - 0.5, 0, height - 1)];
+          const [ax, ay] = [Math.floor(px), Math.floor(py)];
+          const [bx, by] = [Math.min(width - 1, ax + 1), Math.min(height - 1, ay + 1)];
+          const [fx, fy] = [px - ax, py - ay];
+          for (const [spot, share] of [[ay * width + ax, (1 - fx) * (1 - fy)], [ay * width + bx, fx * (1 - fy)], [by * width + ax, (1 - fx) * fy], [by * width + bx, fx * fy]]) {
+            const alpha = (parts > 3 ? data[spot * parts + 3] / 255 : 1) * share;
+            for (let at = 0; at < 3; at += 1) sum[at] += data[spot * parts + at] * alpha;
+            sum[3] += alpha;
+          }
+        }
+      }
+      if (sum[3] < 0.001) continue;
+      const out = (y * wide + x) * 4;
+      for (let at = 0; at < 3; at += 1) dots[out + at] = Math.round(sum[at] / sum[3]);
+      dots[out + 3] = Math.round((sum[3] / 9) * 255);
+    }
+  }
+  return { dots, left, top, width: wide, height: tall };
+};
+
+module.exports = { bright, mean, warmth, lightOn, wanted, offBy, matchCurves, texture, band, isRound, pull };
 },
 "commands.js": (module, require) => {
 // Everything the plugin can do. A command has its allowed values and what it
@@ -358,6 +571,7 @@ module.exports = {
 
 const { Refused, num, text, yes, one, color, layer, file, list, must, group } = require("./check.js");
 const w = require("./words.js");
+const light = require("./light.js");
 
 const BIG = 30000;
 const place = () => num(-BIG, BIG);
@@ -379,12 +593,29 @@ const shine = () => group({
   color: must(color()), opacity: num(0, 100, 60), spread: num(0, 100, 0), size: num(0, 250, 30),
 });
 
+// Colour balance: below 0 is cyan, magenta, yellow; above 0 is red, green, blue.
+const tint = () => group({ red: num(-100, 100, 0), green: num(-100, 100, 0), blue: num(-100, 100, 0) });
+
 // Which part of a thing x is, by its align.
 const PART = { left: 0, center: 0.5, right: 1 };
 
 const onePaint = (v, needed) => {
   if (v.fill && v.gradient) throw new Refused("give fill or gradient, not both");
   if (needed && !v.fill && !v.gradient) throw new Refused("give fill or gradient");
+};
+
+// The photos that look lit by another lamp than the rest of the design.
+const OFF = 0.2;
+const ofOther = async (t) => {
+  const found = [];
+  for (const it of t.photos()) {
+    const seen = await t.measure(it);
+    const on = seen && seen.masked && seen.part > 0.05 && light.lightOn(seen.its);
+    if (!on) continue;
+    const off = light.offBy(on, light.mean(seen.whole));
+    if (Math.abs(off) > OFF) found.push(`${it.name} (layer ${it.id}) looks too ${off > 0 ? "warm" : "cold"} for this design: use photo.match`);
+  }
+  return found;
 };
 
 const spotOf = (t, v) => {
@@ -418,9 +649,12 @@ const COMMANDS = {
     },
   },
   "document.picture": {
-    about: "A JPEG of the document, to look at",
+    about: "A JPEG of the document, to look at. It also names photos whose colour does not fit",
     values: { width: num(64, 2048, 1024) },
-    run: (t, v) => t.picture(v.width),
+    run: async (t, v) => {
+      const wrong = await ofOther(t);
+      return { ...(await t.picture(v.width)), ...(wrong.length ? { wrong } : {}) };
+    },
   },
   "fonts.list": {
     about: "Fonts on this computer whose name has these letters",
@@ -487,6 +721,48 @@ const COMMANDS = {
       head.name = "Arrow";
       line.name = "Line";
       return t.made(await t.group([line, head], v.name), v.name);
+    },
+  },
+  "shape.ribbon": {
+    about: "A wide band along a curve, with a thick edge and soft shade. Each point may have its own width",
+    values: {
+      points: must(list(group({ x: must(place()), y: must(place()), width: num(4, 2000) }), 2, 24)), width: num(4, 2000, 200),
+      color: must(color()), side: must(color()), thick: num(0, 200, 16), shade: num(0, 100, 45), name: text(80, "Ribbon"),
+    },
+    run: async (t, v) => {
+      const points = v.points.map((each) => ({ ...each, width: each.width || v.width }));
+      const shape = (dots, fill) => t.make(w.makeShape(w.path(dots, true), { fill }));
+      const all = [];
+      if (v.thick) {
+        const edge = await shape(light.band(points).map(({ x, y }) => ({ x: x + v.thick * 0.45, y: y + v.thick })), v.side);
+        t.made(edge, `${v.name} edge`);
+        all.push(edge);
+      }
+      const face = await shape(light.band(points), v.color);
+      t.made(face, `${v.name} face`);
+      all.push(face);
+      if (v.shade) {
+        let dark = await shape(light.band(points, 0.55, 1.3), v.side);
+        t.made(dark, `${v.name} shade`);
+        dark = await t.smart(dark);
+        await t.select(dark);
+        await t.play({ _obj: "gaussianBlur", radius: w.px(Math.max(1, v.width * 0.11)) });
+        dark.opacity = v.shade;
+        dark.blendMode = t.mode(w.MODES.multiply);
+        await t.clip(dark, face);
+      }
+      return t.made(await t.group(all.reverse(), v.name), v.name);
+    },
+  },
+  "texture.add": {
+    about: "Dots over all that is below, so a ground is not flat: wall, paper or grain",
+    values: { kind: one(["wall", "paper", "grain"], "wall"), strength: num(1, 100, 50), mode: one(Object.keys(w.MODES), "soft_light"), name: text(80, "Texture") },
+    run: async (t, v) => {
+      const { width, height } = t.doc();
+      if (width * height > 40e6) throw new Refused("the document is too large for a texture");
+      const it = await t.dots({ dots: light.texture(v.kind, width, height, v.strength), width, height });
+      it.blendMode = t.mode(w.MODES[v.mode]);
+      return t.made(it, v.name);
     },
   },
   "text.add": {
@@ -608,27 +884,66 @@ const COMMANDS = {
   },
 
   "photo.cutout": {
-    about: "Hide everything but the main thing in a photo, with a mask",
-    values: { layer: must(layer()) },
+    about: "Hide everything but the main thing in a photo, with a mask. how plain: for a thing on a ground of one colour. like is how near to that colour",
+    values: { layer: must(layer()), how: one(["subject", "plain"], "subject"), like: num(1, 120, 30) },
     run: async (t, v) => {
       const it = t.layer(v.layer);
       await t.select(it);
+      if (v.how === "plain") await t.pickPlain(it, v.like);
       // What lies behind a photo would confuse Photoshop about its main thing.
-      await t.alone(it, () => t.play({ _obj: "autoCutout", sampleAllLayers: false }));
+      else await t.alone(it, () => t.play({ _obj: "autoCutout", sampleAllLayers: false }));
       if (!t.selection()) throw new Error("Photoshop found no main thing in this photo");
       await t.maskFromSelection();
       return t.told(it);
     },
   },
-  "layer.mask": {
-    about: "Show only a box or an ellipse of a layer, with a soft edge if wanted",
-    values: { layer: must(layer()), shape: one(["box", "ellipse"], "box"), x: must(place()), y: must(place()), w: must(size()), h: must(size()), soft: num(0, 1000, 0) },
+  "photo.match": {
+    about: "Measure the light on a photo and balance its colours to the design, so it looks shot there. One adjustment layer",
+    values: { layer: must(layer()), strength: num(1, 100, 85), name: text(80, "Match light") },
     run: async (t, v) => {
+      const it = t.layer(v.layer);
+      const seen = await t.measure(it);
+      const on = seen && light.lightOn(seen.its);
+      if (!on) throw new Refused("there is too little of that photo to measure");
+      const ground = light.mean(seen.whole);
+      const made = await t.make({
+        _obj: "make", _target: [{ _ref: "adjustmentLayer" }],
+        using: { _obj: "adjustmentLayer", type: w.threeCurves(light.matchCurves(on, ground, v.strength)) },
+      });
+      await t.clip(made, it);
+      const after = await t.measure(it);
+      const tell = (its) => Math.round(light.offBy(light.lightOn(its) || on, ground) * 100);
+      return { ...t.made(made, v.name), too_warm_before: tell(seen.its), too_warm_after: tell(after.its) };
+    },
+  },
+  "layer.fit": {
+    about: "Pull the 4 corners of a picture to 4 places: a screen, a poster on a wall. From top left, round with the clock. Before any mask or colour change. It becomes plain dots, and its number changes",
+    values: { layer: must(layer()), corners: must(list(group({ x: must(place()), y: must(place()) }), 4, 4)) },
+    run: async (t, v) => {
+      if (!light.isRound(v.corners)) throw new Refused("the corners must go round the shape: top left, top right, bottom right, bottom left");
+      const xs = v.corners.map((each) => each.x);
+      const ys = v.corners.map((each) => each.y);
+      const { width, height } = t.doc();
+      if (Math.min(...xs) < -width || Math.max(...xs) > width * 2 || Math.min(...ys) < -height || Math.max(...ys) > height * 2) throw new Refused("the corners are too far outside the document");
+      const it = t.layer(v.layer);
+      if (it.layers) throw new Refused("that is a group, not a picture");
+      return t.told(await t.corners(it, v.corners, it.name));
+    },
+  },
+  "layer.mask": {
+    about: "Show only a box, an ellipse or the shape between points of a layer, with a soft edge if wanted. Points are for things with straight sides",
+    values: {
+      layer: must(layer()), shape: one(["box", "ellipse"], "box"), x: place(), y: place(), w: size(), h: size(),
+      points: list(group({ x: must(place()), y: must(place()) }), 3, 80), soft: num(0, 1000, 0),
+    },
+    run: async (t, v) => {
+      const boxed = [v.x, v.y, v.w, v.h].filter((each) => each !== undefined).length;
+      if (v.points ? boxed : boxed !== 4) throw new Refused("give x, y, w and h, or points");
       const it = t.layer(v.layer);
       await t.select(it);
       await t.play({
         _obj: "set", _target: [{ _ref: "channel", _property: "selection" }],
-        to: { _obj: v.shape === "box" ? "rectangle" : "ellipse", ...w.rectangle(v) },
+        to: v.points ? w.polygon(v.points) : { _obj: v.shape === "box" ? "rectangle" : "ellipse", ...w.rectangle(v) },
       });
       if (v.soft) await t.play({ _obj: "feather", radius: w.px(v.soft) });
       await t.maskFromSelection();
@@ -686,10 +1001,11 @@ const COMMANDS = {
       hue: group({ hue: num(-180, 180, 0), saturation: num(-100, 100, 0), lightness: num(-100, 100, 0) }),
       levels: group({ black: num(0, 253, 0), white: num(2, 255, 255), gamma: num(0.1, 9.99, 1) }),
       curve: list(group({ from: must(num(0, 255)), to: must(num(0, 255)) }), 2, 14),
+      balance: group({ shadows: tint(), middle: tint(), lights: tint() }),
       name: text(80, "Adjust"),
     },
     run: async (t, v) => {
-      if ([v.hue, v.levels, v.curve].filter(Boolean).length !== 1) throw new Refused("give one of hue, levels or curve");
+      if ([v.hue, v.levels, v.curve, v.balance].filter(Boolean).length !== 1) throw new Refused("give one of hue, levels, curve or balance");
       if (v.levels && v.levels.white < v.levels.black + 2) throw new Refused("white must be above black");
       const it = t.layer(v.layer);
       const made = await t.make({
@@ -722,6 +1038,7 @@ module.exports = { COMMANDS };
 
 const { Refused } = require("./check.js");
 const w = require("./words.js");
+const { pull } = require("./light.js");
 
 const busy = "Photoshop is busy: close the open box or finish typing, then try again";
 
@@ -781,6 +1098,20 @@ class Tools {
     const it = id !== undefined && this.find((each) => each.id === id);
     if (!it) throw new Refused(`there is no layer ${JSON.stringify(which)}`);
     return it;
+  }
+
+  // Every photo that can be seen, also inside groups.
+  photos() {
+    const all = [];
+    const look = (list) => {
+      for (const each of list) {
+        if (!each.visible) continue;
+        if (each.layers) look(each.layers);
+        else if (each.kind === this.ps.constants.LayerKind.SMARTOBJECT && !each.isClippingMask) all.push(each);
+      }
+    };
+    look(this.doc().layers);
+    return all;
   }
 
   name(as, id) {
@@ -959,6 +1290,103 @@ class Tools {
   selection() {
     const b = this.doc().selection.bounds;
     return b && b.right > b.left ? b : null;
+  }
+
+  // Everything the same colour as the photo's corners, then the rest.
+  async pickPlain(it, like) {
+    // The corners of what can be seen: a large photo may go past the document.
+    const all = this.where(it);
+    const { width, height } = this.doc();
+    const [left, top] = [Math.max(0, all.x), Math.max(0, all.y)];
+    const [right, bottom] = [Math.min(width, all.x + all.w), Math.min(height, all.y + all.h)];
+    if (right - left < 8 || bottom - top < 8) throw new Refused("the photo is outside the document");
+    const inset = Math.max(2, Math.min(right - left, bottom - top) * 0.015);
+    const spots = [[left + inset, top + inset], [right - inset, top + inset], [left + inset, bottom - inset], [right - inset, bottom - inset]];
+    for (const [index, [x, y]] of spots.entries()) {
+      await this.play({
+        _obj: index ? "addTo" : "set", _target: [{ _ref: "channel", _property: "selection" }],
+        to: { _obj: "paint", horizontal: w.px(x), vertical: w.px(y) }, tolerance: Math.round(like), antiAlias: true, contiguous: true, merged: false,
+      });
+    }
+    await this.play({ _obj: "inverse" });
+    await this.play({ _obj: "contract", by: w.px(1), selectionModifyEffectAtCanvasBounds: false });
+    await this.play({ _obj: "feather", radius: w.px(0.6) });
+  }
+
+  // A layer of dots made here. With 4 parts the last one is how much they show.
+  async dots({ dots, left = 0, top = 0, width, height }) {
+    const doc = await this.front();
+    const before = new Set();
+    this.find((each) => void before.add(each.id));
+    await doc.createLayer({ name: "Dots" });
+    const it = this.find((each) => !before.has(each.id));
+    if (!it) throw new Error("Photoshop made nothing");
+    const { imaging } = this.ps;
+    const imageData = await imaging.createImageDataFromBuffer(dots, {
+      width, height, components: dots.length / (width * height), chunky: true, colorProfile: "sRGB IEC61966-2.1", colorSpace: "RGB",
+    });
+    try {
+      await imaging.putPixels({ documentID: doc.id, layerID: it.id, imageData, replace: true, targetBounds: { left, top } });
+    } finally {
+      imageData.dispose();
+    }
+    if (doc.layers[0].id !== it.id) await this.put(it, doc.layers[0], true);
+    await this.free(it);
+    return it;
+  }
+
+  async read(ask) {
+    const { imageData } = await ask;
+    try {
+      return { data: await imageData.getData({ chunky: true }), parts: imageData.components, width: imageData.width, height: imageData.height };
+    } finally {
+      imageData.dispose();
+    }
+  }
+
+  // Photoshop has a step for this (transform with four corners), but it does
+  // nothing when a script asks. So the dots are moved here.
+  async corners(it, to, name) {
+    const b = this.where(it);
+    const side = (a, c) => Math.hypot(to[a].x - to[c].x, to[a].y - to[c].y);
+    const wide = Math.max(side(0, 1), side(3, 2)) / b.w;
+    const tall = Math.max(side(0, 3), side(1, 2)) / b.h;
+    const scale = Math.min(1, Math.max(wide, tall) * 1.5);
+    const seen = await this.read(this.ps.imaging.getPixels({
+      documentID: this.doc().id, layerID: it.id, componentSize: 8,
+      sourceBounds: { left: Math.round(b.x), top: Math.round(b.y), right: Math.round(b.x + b.w), bottom: Math.round(b.y + b.h) },
+      targetSize: { width: Math.max(1, Math.round(b.w * scale)), height: Math.max(1, Math.round(b.h * scale)) },
+    }));
+    const made = await this.dots(pull(seen, to));
+    made.name = name;
+    await this.put(made, it, true);
+    const names = this.mine.get(this.doc().id);
+    for (const [as, id] of names) if (id === it.id) names.set(as, made.id);
+    await it.delete();
+    return made;
+  }
+
+  // Small pictures as [red, green, blue] dots, to measure and not to show.
+  async measure(it) {
+    const doc = this.doc();
+    const { imaging } = this.ps;
+    const b = this.where(it);
+    const from = { left: Math.max(0, Math.floor(b.x)), top: Math.max(0, Math.floor(b.y)), right: Math.min(doc.width, Math.ceil(b.x + b.w)), bottom: Math.min(doc.height, Math.ceil(b.y + b.h)) };
+    if (from.right - from.left < 8 || from.bottom - from.top < 8) return null;
+    const targetSize = { width: Math.min(160, from.right - from.left) };
+    targetSize.height = Math.max(1, Math.round((targetSize.width * (from.bottom - from.top)) / (from.right - from.left)));
+    const dots = ({ data, parts }) => Array.from({ length: data.length / parts }, (_, at) => [data[at * parts], data[at * parts + 1], data[at * parts + 2]]);
+    const all = { documentID: doc.id, componentSize: 8 };
+    const seen = await this.read(imaging.getPixels({ ...all, sourceBounds: from, targetSize, applyAlpha: true }));
+    const whole = await this.read(imaging.getPixels({ ...all, targetSize: { width: 120 }, applyAlpha: true }));
+    let mask = null;
+    try {
+      mask = await this.read(imaging.getLayerMask({ documentID: doc.id, layerID: it.id, kind: "user", sourceBounds: from, targetSize }));
+    } catch { /* it has no mask: all of it counts */ }
+    const wide = (size, data) => (x, y) => data[Math.min(size.height - 1, Math.floor((y * size.height) / seen.height)) * size.width + Math.min(size.width - 1, Math.floor((x * size.width) / seen.width))];
+    const shown = mask ? wide(mask, mask.data) : () => 255;
+    const its = dots(seen).filter((_, at) => shown(at % seen.width, Math.floor(at / seen.width)) > 235);
+    return { its, whole: dots(whole), masked: !!mask, part: (its.length / (seen.width * seen.height)) * (((from.right - from.left) * (from.bottom - from.top)) / (doc.width * doc.height)) };
   }
 
   async maskFromSelection() {
@@ -1155,6 +1583,16 @@ const plans = (font, photo = "mikuda-test.jpg", layered = "mikuda-test.psd") => 
     { do: "shape.line", as: "arrow", points: [{ x: 700, y: 760 }, { x: 800, y: 650 }, { x: 900, y: 640 }], curved: true, color: "#463A96", width: 3, dash: [9, 6], arrow: true, name: "Arrow" },
     { do: "photo.place", as: "photo", file: photo, x: 140, y: 640, w: 400, h: 500, name: "Photo" },
     { do: "photo.cutout", layer: "photo" },
+    { do: "photo.match", layer: "photo" },
+    { do: "layer.adjust", layer: "photo", balance: { middle: { red: -10, blue: 10 } }, name: "Balance" },
+    { do: "texture.add", as: "dots", kind: "grain", strength: 20 },
+    { do: "layer.order", layer: "dots", above: "ground" },
+    { do: "shape.ribbon", as: "ribbon", points: [{ x: 900, y: 900 }, { x: 800, y: 1050, width: 60 }, { x: 980, y: 1250 }], width: 90, color: "#FFFFFF", side: "#463A96" },
+    { do: "photo.place", as: "fitted", file: photo, x: 60, y: 1150, w: 160, h: 160, name: "Fitted" },
+    { do: "layer.fit", layer: "fitted", corners: [{ x: 60, y: 1150 }, { x: 220, y: 1180 }, { x: 200, y: 1300 }, { x: 80, y: 1280 }] },
+    { do: "layer.mask", layer: "fitted", points: [{ x: 60, y: 1150 }, { x: 220, y: 1180 }, { x: 80, y: 1280 }] },
+    { do: "photo.place", as: "plain", file: photo, x: 820, y: 60, w: 160, h: 200, name: "Plain" },
+    { do: "photo.cutout", layer: "plain", how: "plain" },
     { do: "style.set", layer: "photo", shadow: { color: "#1B1250", opacity: 60, blur: 30, distance: 14 } },
     { do: "layer.adjust", as: "warm", layer: "photo", hue: { hue: 20, saturation: 10 } },
     { do: "layer.adjust", as: "light", layer: "curve", levels: { black: 0, white: 240, gamma: 1.1 } },

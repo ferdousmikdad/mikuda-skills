@@ -3,6 +3,7 @@
 
 const { Refused, num, text, yes, one, color, layer, file, list, must, group } = require("./check.js");
 const w = require("./words.js");
+const light = require("./light.js");
 
 const BIG = 30000;
 const place = () => num(-BIG, BIG);
@@ -24,12 +25,29 @@ const shine = () => group({
   color: must(color()), opacity: num(0, 100, 60), spread: num(0, 100, 0), size: num(0, 250, 30),
 });
 
+// Colour balance: below 0 is cyan, magenta, yellow; above 0 is red, green, blue.
+const tint = () => group({ red: num(-100, 100, 0), green: num(-100, 100, 0), blue: num(-100, 100, 0) });
+
 // Which part of a thing x is, by its align.
 const PART = { left: 0, center: 0.5, right: 1 };
 
 const onePaint = (v, needed) => {
   if (v.fill && v.gradient) throw new Refused("give fill or gradient, not both");
   if (needed && !v.fill && !v.gradient) throw new Refused("give fill or gradient");
+};
+
+// The photos that look lit by another lamp than the rest of the design.
+const OFF = 0.2;
+const ofOther = async (t) => {
+  const found = [];
+  for (const it of t.photos()) {
+    const seen = await t.measure(it);
+    const on = seen && seen.masked && seen.part > 0.05 && light.lightOn(seen.its);
+    if (!on) continue;
+    const off = light.offBy(on, light.mean(seen.whole));
+    if (Math.abs(off) > OFF) found.push(`${it.name} (layer ${it.id}) looks too ${off > 0 ? "warm" : "cold"} for this design: use photo.match`);
+  }
+  return found;
 };
 
 const spotOf = (t, v) => {
@@ -63,9 +81,12 @@ const COMMANDS = {
     },
   },
   "document.picture": {
-    about: "A JPEG of the document, to look at",
+    about: "A JPEG of the document, to look at. It also names photos whose colour does not fit",
     values: { width: num(64, 2048, 1024) },
-    run: (t, v) => t.picture(v.width),
+    run: async (t, v) => {
+      const wrong = await ofOther(t);
+      return { ...(await t.picture(v.width)), ...(wrong.length ? { wrong } : {}) };
+    },
   },
   "fonts.list": {
     about: "Fonts on this computer whose name has these letters",
@@ -132,6 +153,48 @@ const COMMANDS = {
       head.name = "Arrow";
       line.name = "Line";
       return t.made(await t.group([line, head], v.name), v.name);
+    },
+  },
+  "shape.ribbon": {
+    about: "A wide band along a curve, with a thick edge and soft shade. Each point may have its own width",
+    values: {
+      points: must(list(group({ x: must(place()), y: must(place()), width: num(4, 2000) }), 2, 24)), width: num(4, 2000, 200),
+      color: must(color()), side: must(color()), thick: num(0, 200, 16), shade: num(0, 100, 45), name: text(80, "Ribbon"),
+    },
+    run: async (t, v) => {
+      const points = v.points.map((each) => ({ ...each, width: each.width || v.width }));
+      const shape = (dots, fill) => t.make(w.makeShape(w.path(dots, true), { fill }));
+      const all = [];
+      if (v.thick) {
+        const edge = await shape(light.band(points).map(({ x, y }) => ({ x: x + v.thick * 0.45, y: y + v.thick })), v.side);
+        t.made(edge, `${v.name} edge`);
+        all.push(edge);
+      }
+      const face = await shape(light.band(points), v.color);
+      t.made(face, `${v.name} face`);
+      all.push(face);
+      if (v.shade) {
+        let dark = await shape(light.band(points, 0.55, 1.3), v.side);
+        t.made(dark, `${v.name} shade`);
+        dark = await t.smart(dark);
+        await t.select(dark);
+        await t.play({ _obj: "gaussianBlur", radius: w.px(Math.max(1, v.width * 0.11)) });
+        dark.opacity = v.shade;
+        dark.blendMode = t.mode(w.MODES.multiply);
+        await t.clip(dark, face);
+      }
+      return t.made(await t.group(all.reverse(), v.name), v.name);
+    },
+  },
+  "texture.add": {
+    about: "Dots over all that is below, so a ground is not flat: wall, paper or grain",
+    values: { kind: one(["wall", "paper", "grain"], "wall"), strength: num(1, 100, 50), mode: one(Object.keys(w.MODES), "soft_light"), name: text(80, "Texture") },
+    run: async (t, v) => {
+      const { width, height } = t.doc();
+      if (width * height > 40e6) throw new Refused("the document is too large for a texture");
+      const it = await t.dots({ dots: light.texture(v.kind, width, height, v.strength), width, height });
+      it.blendMode = t.mode(w.MODES[v.mode]);
+      return t.made(it, v.name);
     },
   },
   "text.add": {
@@ -253,27 +316,66 @@ const COMMANDS = {
   },
 
   "photo.cutout": {
-    about: "Hide everything but the main thing in a photo, with a mask",
-    values: { layer: must(layer()) },
+    about: "Hide everything but the main thing in a photo, with a mask. how plain: for a thing on a ground of one colour. like is how near to that colour",
+    values: { layer: must(layer()), how: one(["subject", "plain"], "subject"), like: num(1, 120, 30) },
     run: async (t, v) => {
       const it = t.layer(v.layer);
       await t.select(it);
+      if (v.how === "plain") await t.pickPlain(it, v.like);
       // What lies behind a photo would confuse Photoshop about its main thing.
-      await t.alone(it, () => t.play({ _obj: "autoCutout", sampleAllLayers: false }));
+      else await t.alone(it, () => t.play({ _obj: "autoCutout", sampleAllLayers: false }));
       if (!t.selection()) throw new Error("Photoshop found no main thing in this photo");
       await t.maskFromSelection();
       return t.told(it);
     },
   },
-  "layer.mask": {
-    about: "Show only a box or an ellipse of a layer, with a soft edge if wanted",
-    values: { layer: must(layer()), shape: one(["box", "ellipse"], "box"), x: must(place()), y: must(place()), w: must(size()), h: must(size()), soft: num(0, 1000, 0) },
+  "photo.match": {
+    about: "Measure the light on a photo and balance its colours to the design, so it looks shot there. One adjustment layer",
+    values: { layer: must(layer()), strength: num(1, 100, 85), name: text(80, "Match light") },
     run: async (t, v) => {
+      const it = t.layer(v.layer);
+      const seen = await t.measure(it);
+      const on = seen && light.lightOn(seen.its);
+      if (!on) throw new Refused("there is too little of that photo to measure");
+      const ground = light.mean(seen.whole);
+      const made = await t.make({
+        _obj: "make", _target: [{ _ref: "adjustmentLayer" }],
+        using: { _obj: "adjustmentLayer", type: w.threeCurves(light.matchCurves(on, ground, v.strength)) },
+      });
+      await t.clip(made, it);
+      const after = await t.measure(it);
+      const tell = (its) => Math.round(light.offBy(light.lightOn(its) || on, ground) * 100);
+      return { ...t.made(made, v.name), too_warm_before: tell(seen.its), too_warm_after: tell(after.its) };
+    },
+  },
+  "layer.fit": {
+    about: "Pull the 4 corners of a picture to 4 places: a screen, a poster on a wall. From top left, round with the clock. Before any mask or colour change. It becomes plain dots, and its number changes",
+    values: { layer: must(layer()), corners: must(list(group({ x: must(place()), y: must(place()) }), 4, 4)) },
+    run: async (t, v) => {
+      if (!light.isRound(v.corners)) throw new Refused("the corners must go round the shape: top left, top right, bottom right, bottom left");
+      const xs = v.corners.map((each) => each.x);
+      const ys = v.corners.map((each) => each.y);
+      const { width, height } = t.doc();
+      if (Math.min(...xs) < -width || Math.max(...xs) > width * 2 || Math.min(...ys) < -height || Math.max(...ys) > height * 2) throw new Refused("the corners are too far outside the document");
+      const it = t.layer(v.layer);
+      if (it.layers) throw new Refused("that is a group, not a picture");
+      return t.told(await t.corners(it, v.corners, it.name));
+    },
+  },
+  "layer.mask": {
+    about: "Show only a box, an ellipse or the shape between points of a layer, with a soft edge if wanted. Points are for things with straight sides",
+    values: {
+      layer: must(layer()), shape: one(["box", "ellipse"], "box"), x: place(), y: place(), w: size(), h: size(),
+      points: list(group({ x: must(place()), y: must(place()) }), 3, 80), soft: num(0, 1000, 0),
+    },
+    run: async (t, v) => {
+      const boxed = [v.x, v.y, v.w, v.h].filter((each) => each !== undefined).length;
+      if (v.points ? boxed : boxed !== 4) throw new Refused("give x, y, w and h, or points");
       const it = t.layer(v.layer);
       await t.select(it);
       await t.play({
         _obj: "set", _target: [{ _ref: "channel", _property: "selection" }],
-        to: { _obj: v.shape === "box" ? "rectangle" : "ellipse", ...w.rectangle(v) },
+        to: v.points ? w.polygon(v.points) : { _obj: v.shape === "box" ? "rectangle" : "ellipse", ...w.rectangle(v) },
       });
       if (v.soft) await t.play({ _obj: "feather", radius: w.px(v.soft) });
       await t.maskFromSelection();
@@ -331,10 +433,11 @@ const COMMANDS = {
       hue: group({ hue: num(-180, 180, 0), saturation: num(-100, 100, 0), lightness: num(-100, 100, 0) }),
       levels: group({ black: num(0, 253, 0), white: num(2, 255, 255), gamma: num(0.1, 9.99, 1) }),
       curve: list(group({ from: must(num(0, 255)), to: must(num(0, 255)) }), 2, 14),
+      balance: group({ shadows: tint(), middle: tint(), lights: tint() }),
       name: text(80, "Adjust"),
     },
     run: async (t, v) => {
-      if ([v.hue, v.levels, v.curve].filter(Boolean).length !== 1) throw new Refused("give one of hue, levels or curve");
+      if ([v.hue, v.levels, v.curve, v.balance].filter(Boolean).length !== 1) throw new Refused("give one of hue, levels, curve or balance");
       if (v.levels && v.levels.white < v.levels.black + 2) throw new Refused("white must be above black");
       const it = t.layer(v.layer);
       const made = await t.make({

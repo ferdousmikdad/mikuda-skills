@@ -6,7 +6,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const skill = path.join(__dirname, "../photoshop-expert");
-const parts = ["check", "words", "commands", "tools", "plan", "selftest", "about"].map((name) => `plugin/${name}.js`).concat("script/session.js");
+const parts = ["check", "words", "light", "commands", "tools", "plan", "selftest", "about"].map((name) => `plugin/${name}.js`).concat("script/session.js");
+
+// A file that is needed but not packed would only be noticed in Photoshop.
+for (const name of parts) {
+  for (const [, needed] of fs.readFileSync(path.join(skill, name), "utf8").matchAll(/require\("\.[^"]*\/([\w-]+\.js)"\)/g)) {
+    if (!parts.some((each) => path.basename(each) === needed)) throw new Error(`${name} needs ${needed}, which is not packed`);
+  }
+}
 
 const script = () => `// Made by tools/build.js from plugin/ and script/. Do not change it here.
 // Mikuda writes one line before this: what this piece of work needs.

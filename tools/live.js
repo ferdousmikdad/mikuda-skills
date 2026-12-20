@@ -17,7 +17,7 @@ const standIns = JSON.parse(fs.readFileSync(path.join(plugin, "../examples/stand
   .filter((steps) => !fs.existsSync(path.join(out, steps[steps.length - 1].file)));
 const all = design && [...standIns, design];
 
-const names = ["check.js", "words.js", "commands.js", "tools.js", "plan.js", "selftest.js"];
+const names = ["check.js", "words.js", "light.js", "commands.js", "tools.js", "plan.js", "selftest.js"];
 const modules = names
   .map((name) => `${JSON.stringify(`./${name}`)}: (module, require) => {\n${fs.readFileSync(path.join(plugin, name), "utf8")}\n}`)
   .join(",\n");

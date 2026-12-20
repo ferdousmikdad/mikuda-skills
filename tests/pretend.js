@@ -7,7 +7,7 @@ const BlendMode = Object.fromEntries(
   ["NORMAL", "MULTIPLY", "SCREEN", "OVERLAY", "SOFTLIGHT", "HARDLIGHT", "DARKEN", "LIGHTEN", "COLOR", "LUMINOSITY"].map((key) => [key, key]),
 );
 
-function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } = {}) {
+function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false, colours = {} } = {}) {
   let next = 1;
   const docs = [];
   const log = { played: [], history: [], saved: [], removed: [], disposed: 0 };
@@ -54,6 +54,11 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
       Object.assign(this, { id: next++, name, width, height, resolution: 72, layers: [], activeLayers: [], historyStates: [{ name: "New" }], selection: { bounds: null } });
       docs.push(this);
       app.activeDocument = this;
+    }
+    async createLayer({ name }) {
+      const it = new Layer(this, LayerKind.NORMAL, name);
+      this.layers.unshift(it);
+      return it;
     }
     async createLayerGroup({ name, fromLayers }) {
       const it = new Layer(this, LayerKind.GROUP, name);
@@ -128,12 +133,23 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
     },
     set(d) {
       if (d.to._obj === "layerEffects") byId(d._target).effects = d.to;
-      else app.activeDocument.selection.bounds = box(d.to);
+      else if (d.to._obj === "paint") app.activeDocument.selection.bounds = { left: 0, top: 0, right: 90, bottom: 90 };
+      else if (d.to._obj === "polygon") {
+        const xs = d.to.points.map((each) => value(each.horizontal));
+        const ys = d.to.points.map((each) => value(each.vertical));
+        app.activeDocument.selection.bounds = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+      } else app.activeDocument.selection.bounds = box(d.to);
     },
     get: (d) => ({ layerEffects: byId(d._target).effects }),
     select(d) { app.activeDocument.activeLayers = [byId(d._target)]; },
     transform(d) {
       const it = byId(d._target);
+      if (d.quadrilateral) {
+        const all = d.quadrilateral.map(value);
+        const [xs, ys] = [0, 1].map((odd) => all.filter((_, at) => at % 2 === odd));
+        it.at = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+        return;
+      }
       const { left, top, right, bottom } = it.at;
       const [x, y] = [(left + right) / 2 + value(d.offset.horizontal), (top + bottom) / 2 + value(d.offset.vertical)];
       const [wide, tall] = [((right - left) * value(d.width)) / 200, ((bottom - top) * value(d.height)) / 200];
@@ -149,9 +165,19 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
       app.activeDocument.activeLayers = [it];
     },
     groupEvent(d) { byId(d._target).isClippingMask = true; },
+    addTo(d) { if (d.to._obj !== "paint") throw new Error("pretend: adds only spots"); },
+    inverse() { app.activeDocument.selection.bounds = { left: 10, top: 10, right: 50, bottom: 50 }; },
+    contract() {},
     ungroup(d) { byId(d._target).isClippingMask = false; },
     feather() {}, gaussianBlur() {}, motionBlur() {},
   };
+
+  const image = (dot, components) => ({
+    imageData: {
+      width: 10, height: 10, components, getData: async () => Uint8Array.from({ length: 100 * components }, (_, at) => dot[at % components]),
+      dispose() { log.disposed += 1; },
+    },
+  });
 
   const ps = {
     app,
@@ -178,7 +204,19 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
       },
     },
     imaging: {
-      getPixels: async () => ({ imageData: { width: 10, height: 10, dispose() { log.disposed += 1; } } }),
+      // Dots of one colour: `colours` says which, for a place or for all.
+      getPixels: async ({ sourceBounds }) => image((sourceBounds ? colours.photo : colours.all) || [120, 120, 120], 3),
+      getLayerMask: async ({ layerID }) => {
+        if (!byId([{ _id: layerID }]).masked) throw new Error("no mask");
+        return image([255], 1);
+      },
+      createImageDataFromBuffer: async (bytes, { width, height, components }) => {
+        if (bytes.length !== width * height * components) throw new Error("pretend: wrong number of dots");
+        return { bytes, width, height, dispose() { log.disposed += 1; } };
+      },
+      putPixels: async ({ layerID, imageData, targetBounds: { left, top } }) => {
+        byId([{ _id: layerID }]).at = { left, top, right: left + imageData.width, bottom: top + imageData.height };
+      },
       encodeImageData: async () => "cGljdHVyZQ==",
     },
   };

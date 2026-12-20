@@ -8,6 +8,7 @@ const { COMMANDS } = require(path.join(folder, "commands.js"));
 const { Plans } = require(path.join(folder, "plan.js"));
 const { selfTest } = require(path.join(folder, "selftest.js"));
 const words = require(path.join(folder, "words.js"));
+const light = require(path.join(folder, "light.js"));
 const { pretend } = require("./pretend.js");
 
 const start = (options) => {
@@ -184,7 +185,7 @@ test("a curve goes through its points and an arrow looks along it", () => {
 });
 
 test("every command has words for the brain, and none runs free code", () => {
-  assert.equal(Object.keys(COMMANDS).length, 25);
+  assert.equal(Object.keys(COMMANDS).length, 29);
   for (const [name, command] of Object.entries(COMMANDS)) assert.ok(command.about && command.values, name);
   for (const name of fs.readdirSync(folder).filter((each) => each.endsWith(".js"))) {
     assert.doesNotMatch(fs.readFileSync(path.join(folder, name), "utf8"), /\beval\(|new Function|AdobeScriptAutomation/, name);
@@ -214,4 +215,102 @@ test("a file is never replaced, and only the test's own files are removed", asyn
   await files.remove("mikuda-test-1.jpg");
   assert.deepEqual([...there.keys()], ["hiring.png", "hiring-2.png", "hiring-3.png"]);
   await assert.rejects(files.token("none.jpg"), /there is no file/);
+});
+
+test("an orange photo on a blue design is noticed, named and balanced", async () => {
+  const colours = { photo: [219, 163, 128], all: [95, 117, 180] };
+  const { ps, plans, log } = start({ colours });
+  const look = { do: "document.picture", width: 300 };
+  const photo = [fresh, { do: "photo.place", as: "man", file: "man.jpg", x: 100, y: 100, w: 600, h: 800, name: "Man" }, { do: "photo.cutout", layer: "man" }];
+  const seen = await plans.run({ work: 1, steps: [...photo, look] });
+  assert.equal(seen.how, "finished", seen.why);
+  assert.match(seen.done[3].wrong.join(), /Man .*too warm.*photo\.match/);
+  const result = await plans.run({ work: 1, steps: [{ do: "photo.match", layer: "man" }] });
+  assert.equal(result.how, "finished", result.why);
+  assert.ok(result.done[0].too_warm_before > 20);
+  const { adjustment } = log.played.findLast((each) => each.using && each.using._obj === "adjustmentLayer").using.type;
+  assert.deepEqual(adjustment.map((each) => each.channel._value), ["red", "green", "blue"]);
+  assert.ok(ps.app.activeDocument.layers[0].isClippingMask);
+  // The same light as the design: nothing to say.
+  colours.photo = [150, 139, 135];
+  assert.equal((await plans.run({ work: 1, steps: [look] })).done[0].wrong, undefined);
+});
+
+test("the balance takes the cast away, keeps the order of light, and goes both ways", () => {
+  const through = (curves, dot) => dot.map((value, at) => {
+    const next = curves[at].findIndex((each) => each.from >= value);
+    const [a, b] = [curves[at][Math.max(0, next - 1)], curves[at][next]];
+    return b.from === a.from ? b.to : a.to + ((b.to - a.to) * (value - a.from)) / (b.from - a.from);
+  });
+  for (const [on, ground] of [[[219, 163, 128], [95, 117, 180]], [[120, 150, 210], [220, 140, 60]]]) {
+    const curves = light.matchCurves(on, ground, 100);
+    assert.ok(Math.abs(light.offBy(through(curves, on), ground)) < Math.abs(light.offBy(on, ground)) * 0.35);
+    for (const curve of curves) for (let at = 1; at < curve.length; at += 1) assert.ok(curve[at].to > curve[at - 1].to);
+  }
+  assert.equal(light.lightOn([[0, 0, 0]]), null);
+});
+
+test("textures stay grey around the middle, and a ribbon has no sharp corner inside a bend", () => {
+  for (const kind of ["wall", "paper", "grain"]) {
+    const dots = light.texture(kind, 90, 60, 50);
+    assert.equal(dots.length, 90 * 60 * 3);
+    assert.ok(Math.abs(dots.reduce((sum, each) => sum + each, 0) / dots.length - 128) < 12, kind);
+    assert.ok(new Set(dots).size > 10, kind);
+    assert.deepEqual(dots, light.texture(kind, 90, 60, 50));
+  }
+  const outline = light.band([{ x: 0, y: 0, width: 300 }, { x: 400, y: 100, width: 300 }, { x: 0, y: 220, width: 300 }]);
+  assert.ok(outline.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y)));
+  const straight = light.band([{ x: 0, y: 0, width: 100 }, { x: 100, y: 0, width: 100 }]);
+  assert.deepEqual([straight[0].y, straight[straight.length - 1].y].map(Math.round), [-50, 50]);
+});
+
+test("a tight bend leaves no loop in a ribbon", () => {
+  const outline = light.band([{ x: 0, y: 0, width: 300 }, { x: 900, y: 420, width: 260 }, { x: 60, y: 800, width: 340 }]);
+  const across = (a, b, c, d) => {
+    const side = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+    return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+  };
+  let crossings = 0;
+  for (let i = 0; i < outline.length - 1; i += 1) for (let j = i + 2; j < outline.length - 1; j += 1) if (across(outline[i], outline[i + 1], outline[j], outline[j + 1])) crossings += 1;
+  assert.equal(crossings, 0);
+});
+
+test("a picture is pulled to its four corners, the right way round", async () => {
+  // Red, green over blue, white.
+  const four = { data: Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]), parts: 3, width: 2, height: 2 };
+  const corners = [{ x: 10, y: 20 }, { x: 70, y: 30 }, { x: 60, y: 90 }, { x: 15, y: 70 }];
+  assert.ok(light.isRound(corners));
+  assert.ok(!light.isRound([corners[0], corners[2], corners[1], corners[3]]));
+  const { dots, left, top, width, height } = light.pull(four, corners);
+  assert.deepEqual([left, top, width, height], [10, 20, 60, 70]);
+  const dot = (x, y) => [...dots.slice(((y - top) * width + x - left) * 4, ((y - top) * width + x - left) * 4 + 4)];
+  assert.ok(dot(14, 25)[0] > 200 && dot(66, 33)[1] > 200 && dot(18, 68)[2] > 200);
+  assert.ok(dot(58, 86).every((each) => each > 180));
+  assert.equal(dot(68, 88)[3], 0);
+
+  const { ps, plans } = start();
+  const result = await plans.run({ work: 1, steps: [
+    fresh, box("a", { name: "Screen" }), box("b", { name: "B" }), { do: "layer.fit", layer: "a", corners }, { do: "layer.blend", layer: "a", opacity: 90 },
+  ] });
+  assert.equal(result.how, "finished", result.why);
+  assert.deepEqual(ps.app.activeDocument.layers.map((each) => each.name), ["B", "Screen", "Background"]);
+  assert.deepEqual([result.done[3].x, result.done[3].y, result.done[3].w, result.done[3].h], [10, 20, 60, 70]);
+  assert.equal(result.done[4].id, result.done[3].id);
+});
+
+test("masks by points, corners and plain grounds say what is wrong", async () => {
+  const { plans } = start();
+  const at = (x, y) => ({ x, y });
+  const why = async (step) => (await plans.run({ work: 1, steps: [fresh, box("a"), step] })).why;
+  assert.match(await why({ do: "layer.mask", layer: "a", x: 1, y: 1 }), /x, y, w and h, or points/);
+  assert.match(await why({ do: "layer.mask", layer: "a", x: 1, points: [at(0, 0), at(9, 0), at(9, 9)] }), /or points/);
+  assert.match(await why({ do: "layer.fit", layer: "a", corners: [at(0, 0)] }), /4 to 4/);
+  assert.match(await why({ do: "layer.adjust", layer: "a", balance: {}, hue: {} }), /one of hue, levels, curve or balance/);
+  assert.equal(await why({ do: "photo.cutout", layer: "a", how: "plain" }), undefined);
+  // Larger than the document: only places that can be seen are touched.
+  const world = start();
+  const big = await world.plans.run({ work: 1, steps: [fresh, box("a", { x: -500, y: -500, w: 3000, h: 3000 }), { do: "photo.cutout", layer: "a", how: "plain" }] });
+  assert.equal(big.how, "finished", big.why);
+  const spots = world.log.played.filter((each) => each.to && each.to._obj === "paint").flatMap((each) => [each.to.horizontal._value, each.to.vertical._value]);
+  assert.ok(spots.length === 8 && spots.every((each) => each > 0 && each < 1000));
 });

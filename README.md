@@ -4,7 +4,7 @@ Extra skills for [Mikuda](https://github.com/ferdousmikdad/Mikuda), for those wh
 
 | Skill | What it does | State |
 |---|---|---|
-| `photoshop-expert` | Studies a banner and builds a new one like it in Photoshop | Being built: the plugin's first 25 commands, the guide, 7 recipes and one example, and the script Mikuda opens in Photoshop |
+| `photoshop-expert` | Studies a banner and builds a new one like it in Photoshop | Being built: the plugin's 29 commands, the guide, 7 recipes and one example, and the script Mikuda opens in Photoshop |
 
 The plan is in Mikuda's repo, in `docs/skills`.
 
