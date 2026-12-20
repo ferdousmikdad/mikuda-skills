@@ -24,6 +24,9 @@ const shine = () => group({
   color: must(color()), opacity: num(0, 100, 60), spread: num(0, 100, 0), size: num(0, 250, 30),
 });
 
+// Which part of a thing x is, by its align.
+const PART = { left: 0, center: 0.5, right: 1 };
+
 const onePaint = (v, needed) => {
   if (v.fill && v.gradient) throw new Refused("give fill or gradient, not both");
   if (needed && !v.fill && !v.gradient) throw new Refused("give fill or gradient");
@@ -154,7 +157,7 @@ const COMMANDS = {
       }
       const now = t.where(made);
       if (!now.w) throw new Error("the text shows nothing: the font may not have these letters");
-      const part = { left: 0, center: 0.5, right: 1 }[v.align];
+      const part = PART[v.align];
       const x = to.middle ? to.middle.x - now.w / 2 : to.x - now.w * part;
       const y = to.middle ? to.middle.y - now.h / 2 : to.y;
       await t.shift(made, x - now.x, y - now.y);
@@ -189,9 +192,14 @@ const COMMANDS = {
   },
 
   "layer.move": {
-    about: "Place, size and turn a layer. w or h alone keeps its form",
-    values: { layer: must(layer()), x: place(), y: place(), w: size(), h: size(), turn: angle(0), center_in: layer() },
+    about: "Place, size and turn a layer. w or h alone keeps its form. x is its left, middle or right, by align. bottom is where its feet stand",
+    values: {
+      layer: must(layer()), x: place(), y: place(), bottom: place(), align: one(["left", "center", "right"], "left"),
+      w: size(), h: size(), turn: angle(0), center_in: layer(),
+    },
     run: async (t, v) => {
+      if (v.y !== undefined && v.bottom !== undefined) throw new Refused("give y or bottom, not both");
+      if (v.center_in !== undefined && [v.x, v.y, v.bottom].some((each) => each !== undefined)) throw new Refused("give center_in or a place, not both");
       const it = t.layer(v.layer);
       const before = t.where(it);
       if (!before.w || !before.h) throw new Refused("that layer is empty");
@@ -200,8 +208,8 @@ const COMMANDS = {
       if (wide !== 1 || tall !== 1 || v.turn) await t.turn(it, wide * 100, v.turn, tall * 100);
       const now = t.where(it);
       const to = v.center_in !== undefined ? spotOf(t, v).middle : null;
-      const x = to ? to.x - now.w / 2 : v.x === undefined ? now.x : v.x;
-      const y = to ? to.y - now.h / 2 : v.y === undefined ? now.y : v.y;
+      const x = to ? to.x - now.w / 2 : v.x === undefined ? now.x : v.x - now.w * PART[v.align];
+      const y = to ? to.y - now.h / 2 : v.bottom !== undefined ? v.bottom - now.h : v.y === undefined ? now.y : v.y;
       await t.shift(it, x - now.x, y - now.y);
       return t.told(it);
     },

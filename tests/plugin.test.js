@@ -104,6 +104,14 @@ test("text is fitted and placed, and a missing font is refused with near ones", 
   assert.match(missing.why, /Near: Poppins-Bold/);
 });
 
+test("a layer is placed by its middle and its feet", async () => {
+  const { plans } = start();
+  const move = (more) => ({ do: "layer.move", layer: "a", ...more });
+  const { done } = await plans.run({ work: 1, steps: [fresh, box("a"), move({ h: 200, x: 500, align: "center", bottom: 900 })] });
+  assert.deepEqual([done[2].x, done[2].y, done[2].w, done[2].h].map(Math.round), [300, 700, 400, 200]);
+  assert.match((await plans.run({ work: 2, steps: [move({ y: 1, bottom: 2 })] })).why, /y or bottom/);
+});
+
 test("new things go in front, also after a group or a clip was used", async () => {
   const { ps, plans } = start();
   const result = await plans.run({ work: 1, steps: [

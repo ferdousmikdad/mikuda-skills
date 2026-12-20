@@ -37,7 +37,7 @@ const plans = (font) => [
     { do: "shape.box", as: "far", x: 80, y: 80, w: 120, h: 120, round: 24, fill: "#1B1250", name: "Far" },
     { do: "layer.blur", layer: "far", radius: 6 },
     { do: "layer.blur", layer: "far", radius: 12, angle: 30 },
-    { do: "layer.move", layer: "far", w: 100, turn: 12 },
+    { do: "layer.move", layer: "far", w: 100, turn: 12, x: 140, align: "center", bottom: 200 },
     { do: "layer.order", layer: "far", above: "ground" },
     { do: "layer.group", as: "heading", layers: ["title", "role", "label"], name: "Title" },
     { do: "document.read" },
@@ -97,4 +97,28 @@ async function selfTest(plansRunner, work, seen = () => {}) {
   return { good: !bad && !untried.length, why: bad && (bad.wrong || `step ${bad.step}: ${bad.why}`), untried, picture, results };
 }
 
-module.exports = { selfTest, plans };
+// Makes whole designs, one after the other, and closes what it made. Saved
+// copies stay in Mikuda's folder.
+async function tryDesigns(runner, designs, work) {
+  const { tools, ps } = runner;
+  const made = [];
+  const results = [];
+  let picture = null;
+  const started = Date.now();
+  for (const steps of designs) {
+    const from = Date.now();
+    const result = await runner.run({ work, steps }, (step) => { if (step.jpeg) picture = step.jpeg; });
+    results.push({ ...result, seconds: (Date.now() - from) / 1000 });
+    if (tools.now && !made.includes(tools.now)) made.push(tools.now);
+    if (result.how !== "finished") break;
+  }
+  await ps.core.executeAsModal(async () => {
+    for (const doc of [...ps.app.documents]) if (made.includes(doc.id)) await doc.closeWithoutSaving();
+  }, { commandName: "Mikuda" });
+  made.forEach((id) => tools.mine.delete(id));
+  tools.now = null;
+  const bad = results.find((result) => result.how !== "finished");
+  return { good: !bad, why: bad && `step ${bad.step}: ${bad.why}`, untried: [], seconds: (Date.now() - started) / 1000, picture, results };
+}
+
+module.exports = { selfTest, tryDesigns, plans };

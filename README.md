@@ -4,7 +4,7 @@ Extra skills for [Mikuda](https://github.com/ferdousmikdad/Mikuda), for those wh
 
 | Skill | What it does | State |
 |---|---|---|
-| `photoshop-expert` | Studies a banner and builds a new one like it in Photoshop | Being built: the plugin's first 25 commands. No guide, and no connection to Mikuda yet |
+| `photoshop-expert` | Studies a banner and builds a new one like it in Photoshop | Being built: the plugin's first 25 commands, the guide, 7 recipes and one example. No connection to Mikuda yet |
 
 The plan is in Mikuda's repo, in `docs/skills`.
 
@@ -17,6 +17,8 @@ The plan is in Mikuda's repo, in `docs/skills`.
 **Try it without a panel:** `node tools/live.js`, then open `out/live.psjs` in Photoshop and allow it. The answer is in `out/result.json`. On a Mac, `tools/try.sh` does all of it.
 
 Both make a sample in a new document and close it without saving.
+
+**Make the example design:** `tools/try.sh "Adobe Photoshop 2027" photoshop-expert/examples/hiring.json`. Put your own `person.jpg`, `camera.jpg` and `ring-light.jpg` in `out/` first, or it draws simple stand-ins.
 
 | File | What is in it |
 |---|---|

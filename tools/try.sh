@@ -1,9 +1,9 @@
 #!/bin/sh
 # The real try on a Mac: makes the script, opens it in Photoshop and waits
-# for the answer. Usage: tools/try.sh ["Adobe Photoshop 2027"]
+# for the answer. Usage: tools/try.sh ["Adobe Photoshop 2027"] [plan.json]
 cd "$(dirname "$0")/.." || exit 1
 app="${1:-Adobe Photoshop 2027}"
-node tools/live.js || exit 1
+node tools/live.js out ${2:+"$2"} || exit 1
 rm -f out/result.json out/picture.txt out/picture.jpg
 open -a "/Applications/$app/$app.app" out/live.psjs || exit 1
 tries=0
