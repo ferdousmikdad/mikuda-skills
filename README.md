@@ -12,7 +12,9 @@ The plan is in Mikuda's repo, in `docs/skills`.
 
 `photoshop-expert/script.js` is the one file Mikuda opens in Photoshop: nothing to install. `node tools/build.js` makes it, and `recipes/commands.md`, from `plugin/` and `script/`. Run it after every change there; a test checks it. It was tried in Photoshop 2027 on a Mac.
 
-Until Mikuda can get it by itself: `mikuda skill add <this folder>/photoshop-expert`, then Settings, Skills.
+In Mikuda: Settings, Skills, **Get** on Photoshop Expert. It downloads `packs/photoshop-expert.json`, which `tools/build.js` makes too. Mikuda knows that file by its commit and SHA-256 (`src/skills/get.rs` there), so after a change here: build, commit, push, and put the new commit, size and sum in Mikuda.
+
+To try a change before that: `mikuda skill add <this folder>/photoshop-expert`.
 
 ## The Photoshop plugin: a spare
 

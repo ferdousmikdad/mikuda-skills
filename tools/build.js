@@ -1,5 +1,5 @@
 // Makes the one file Mikuda opens in Photoshop, and the list of commands the
-// brain reads: node tools/build.js. Run it after every change in plugin/ or
+// brain reads, and the pack that Mikuda gets: node tools/build.js. Run it after every change in plugin/ or
 // script/; a test checks that it was done.
 
 const fs = require("node:fs");
@@ -66,7 +66,22 @@ if (work) {
 `;
 
 const commands = () => `${require(path.join(skill, "plugin/about.js")).commandsInWords()}\n`;
-const made = { "script.js": script, "recipes/commands.md": commands };
 
-if (require.main === module) for (const [name, make] of Object.entries(made)) fs.writeFileSync(path.join(skill, name), make());
+// The skill in one file, for the Get button: only what Mikuda keeps. Mikuda
+// knows this file by its SHA-256, so a new one needs a new Mikuda.
+const pack = () => {
+  const recipes = fs.readdirSync(path.join(skill, "recipes")).filter((name) => name.endsWith(".md")).sort();
+  const files = {};
+  for (const name of ["skill.json", "guide.md", "sources.md", ...recipes.map((name) => `recipes/${name}`), "script.js"]) {
+    files[name] = fs.readFileSync(path.join(skill, name), "utf8").replace(/\r/g, "");
+  }
+  return `${JSON.stringify({ pack: 1, files }, null, 1)}\n`;
+};
+// In this order: the pack holds the two before it.
+const made = { "script.js": script, "recipes/commands.md": commands, "../packs/photoshop-expert.json": pack };
+
+if (require.main === module) {
+  fs.mkdirSync(path.join(skill, "../packs"), { recursive: true });
+  for (const [name, make] of Object.entries(made)) fs.writeFileSync(path.join(skill, name), make());
+}
 module.exports = { made, skill };
