@@ -37,6 +37,7 @@ const folder = await system.getEntryWithUrl(${JSON.stringify(`file:${out}`)});
 const files = {
   token: async (name) => system.createSessionToken(await folder.getEntry(name)),
   create: (name) => folder.createFile(name, { overwrite: true }),
+  remove: async () => {},
 };
 let result;
 try {

@@ -5,8 +5,8 @@
       body { padding: 12px; color: var(--uxp-host-text-color); font-family: sans-serif; font-size: 12px; }
       h1 { font-size: 16px; margin: 0 0 4px; }
       p { margin: 0 0 12px; }
-      .row { display: flex; flex-direction: row; margin-bottom: 12px; }
-      .row sp-button { margin-right: 8px; }
+      .row { display: flex; flex-direction: row; margin-bottom: 12px; align-items: center; }
+      .row sp-button, .row sp-textfield { margin-right: 8px; }
       #list div { margin-bottom: 3px; }
       #picture { width: 100%; margin-top: 12px; display: none; }
       #scroll { overflow-y: auto; height: 100%; }
@@ -16,9 +16,17 @@
   <body>
     <div id="scroll">
       <h1>Mikuda</h1>
-      <p id="say">Press Test. It makes a sample in a new document, then closes it without saving.</p>
+      <p id="line">Starting…</p>
+      <div id="pair" style="display: none">
+        <p>In Mikuda: Settings, Skills, Connect Photoshop. Type the code it shows:</p>
+        <div class="row">
+          <sp-textfield id="code" placeholder="ABCD-EFGH"></sp-textfield>
+          <sp-button id="connect" variant="cta">Connect</sp-button>
+        </div>
+      </div>
+      <p id="say">Test makes a sample in a new document, then closes it without saving.</p>
       <div class="row">
-        <sp-button id="test" variant="cta">Test</sp-button>
+        <sp-button id="test" variant="secondary">Test</sp-button>
         <sp-button id="stop" variant="secondary">Stop</sp-button>
       </div>
       <div id="list"></div>

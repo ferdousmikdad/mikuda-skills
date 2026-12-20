@@ -27,6 +27,7 @@ test("the test page tries every command and closes only its own documents", asyn
   assert.deepEqual(ps.app.documents.map((each) => each.name), ["holiday.psd"]);
   assert.equal(ps.app.activeDocument, users);
   assert.ok(log.saved.every((each) => each.asCopy));
+  assert.deepEqual(log.removed.sort(), log.saved.map((each) => each.name).sort());
 });
 
 test("a wrong value refuses the whole plan before anything runs", async () => {
@@ -165,7 +166,27 @@ test("every command has words for the brain, and none runs free code", () => {
   }
 });
 
-test("the plugin asks for no network and no files outside its own folder", () => {
+test("the plugin may reach only Mikuda on this computer, and no files outside its own folder", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(folder, "manifest.json"), "utf8"));
-  assert.equal(manifest.requiredPermissions, undefined);
+  assert.deepEqual(manifest.requiredPermissions, { network: { domains: [require(path.join(folder, "line.js")).ADDRESS] } });
+  assert.equal(manifest.version, require(path.join(folder, "about.js")).VERSION);
+});
+
+test("a file is never replaced, and only the test's own files are removed", async () => {
+  const there = new Map([["hiring.png", {}]]);
+  const entry = (name) => ({ name, delete: async () => there.delete(name) });
+  const data = {
+    getEntry: async (name) => { if (!there.has(name)) throw new Error("none"); return entry(name); },
+    createFile: async (name, { overwrite }) => { assert.ok(!overwrite && !there.has(name)); there.set(name, {}); return entry(name); },
+  };
+  const files = require(path.join(folder, "files.js")).ownFiles({
+    localFileSystem: { getDataFolder: async () => data, createSessionToken: (each) => each.name },
+  });
+  assert.equal((await files.create("hiring.png")).name, "hiring-2.png");
+  assert.equal((await files.create("hiring.png")).name, "hiring-3.png");
+  await files.create("mikuda-test-1.jpg");
+  await files.remove("hiring.png");
+  await files.remove("mikuda-test-1.jpg");
+  assert.deepEqual([...there.keys()], ["hiring.png", "hiring-2.png", "hiring-3.png"]);
+  await assert.rejects(files.token("none.jpg"), /there is no file/);
 });

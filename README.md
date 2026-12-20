@@ -4,13 +4,13 @@ Extra skills for [Mikuda](https://github.com/ferdousmikdad/Mikuda), for those wh
 
 | Skill | What it does | State |
 |---|---|---|
-| `photoshop-expert` | Studies a banner and builds a new one like it in Photoshop | Being built: the plugin's first 25 commands, the guide, 7 recipes and one example. No connection to Mikuda yet |
+| `photoshop-expert` | Studies a banner and builds a new one like it in Photoshop | Being built: the plugin's first 25 commands, the guide, 7 recipes and one example, and the connection to Mikuda (not yet tried in real Photoshop) |
 
 The plan is in Mikuda's repo, in `docs/skills`.
 
 ## The Photoshop plugin
 
-`photoshop-expert/plugin`. Tried in Photoshop 2027 (28.0.1) on a Mac. It should load from 2025 (26.0) on, but older ones and Windows were not tried. It works only in documents it made or copied, never saves over a file, uses no network, and has no command that runs free code.
+`photoshop-expert/plugin`. Tried in Photoshop 2027 (28.0.1) on a Mac. It should load from 2025 (26.0) on, but older ones and Windows were not tried. It works only in documents it made or copied, never saves over a file, talks only to the Mikuda on this computer, and has no command that runs free code.
 
 **Try it with a panel:** install Adobe's UXP Developer Tool from Creative Cloud, choose Add Plugin, pick `photoshop-expert/plugin/manifest.json`, then Load. In Photoshop open Plugins > Mikuda and press Test.
 
@@ -28,6 +28,9 @@ Both make a sample in a new document and close it without saving.
 | `tools.js` | Small steps the commands share |
 | `plan.js` | Runs many commands as one plan, with Stop |
 | `selftest.js` | The test behind the Test button |
+| `files.js` | Mikuda's own folder; no file there is ever replaced |
+| `about.js` | Tells Mikuda the version and every command |
+| `line.js` | The private line to Mikuda |
 
 ## Tests
 

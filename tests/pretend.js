@@ -10,7 +10,7 @@ const BlendMode = Object.fromEntries(
 function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } = {}) {
   let next = 1;
   const docs = [];
-  const log = { played: [], history: [], saved: [], disposed: 0 };
+  const log = { played: [], history: [], saved: [], removed: [], disposed: 0 };
   const app = {
     documents: docs, activeDocument: null,
     fonts: fonts.map((each) => ({ postScriptName: each, name: each.replace("-", " ") })),
@@ -178,7 +178,7 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } =
       encodeImageData: async () => "cGljdHVyZQ==",
     },
   };
-  const files = { token: async (name) => `token ${name}`, create: async (name) => ({ name }) };
+  const files = { token: async (name) => `token ${name}`, create: async (name) => ({ name }), remove: async (name) => { log.removed.push(name); } };
   return { ps, files, log, Doc, Layer };
 }
 

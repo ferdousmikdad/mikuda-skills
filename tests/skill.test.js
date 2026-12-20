@@ -49,6 +49,12 @@ test("the example design runs with the stand-ins, named and in groups", async ()
   assert.ok(["Contact", "Notes", "Photos", "Title", "Grid"].every((name) => layers.some((each) => each.name === name)));
 });
 
+test("no line looks like a private number, or Mikuda would leave it out", () => {
+  for (const name of ["guide.md", "sources.md", ...recipes.map((each) => `recipes/${each}`)]) {
+    assert.doesNotMatch(read(name), /\d(?:[ .-]*\d){8}/, name);
+  }
+});
+
 test("nothing of the other company is in the skill", () => {
   const all = ["guide.md", "sources.md", "examples/hiring.json", ...recipes.map((each) => `recipes/${each}`)].map(read).join("\n");
   assert.doesNotMatch(all, /intelligen|thodupuzha|\+91/i);

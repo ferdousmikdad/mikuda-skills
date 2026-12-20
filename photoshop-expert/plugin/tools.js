@@ -73,7 +73,8 @@ class Tools {
   }
 
   told(it) {
-    return { id: it.id, name: it.name, ...this.where(it) };
+    const round = ([key, value]) => [key, Math.round(value * 10) / 10];
+    return { id: it.id, name: it.name, ...Object.fromEntries(Object.entries(this.where(it)).map(round)) };
   }
 
   made(it, name) {
@@ -262,7 +263,7 @@ class Tools {
     if (kind === "psd") await doc.saveAs.psd(entry, { embedColorProfile: true }, true);
     else if (kind === "png") await doc.saveAs.png(entry, {}, true);
     else await doc.saveAs.jpg(entry, { quality }, true);
-    return { file: name };
+    return { file: entry.name };
   }
 
   async picture(width) {

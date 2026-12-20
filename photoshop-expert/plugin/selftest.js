@@ -3,12 +3,12 @@
 
 const { COMMANDS } = require("./commands.js");
 
-const plans = (font) => [
+const plans = (font, photo = "mikuda-test.jpg", layered = "mikuda-test.psd") => [
   [
     { do: "document.new", as: "ground", width: 1080, height: 1350, name: "Mikuda test", fill: "#FAFAFD" },
     { do: "fonts.list", like: font },
     { do: "shape.ellipse", as: "ball", x: 340, y: 500, w: 400, h: 400, gradient: { colors: ["#FF8A3D", "#B3261E"], angle: 90 }, name: "Ball" },
-    { do: "document.export", file: "mikuda-test.jpg" },
+    { do: "document.export", file: photo },
     { do: "layer.delete", layer: "ball" },
     { do: "shape.ellipse", as: "curve", x: -1368, y: 877, w: 3816, h: 3816, fill: "#3B2C8C", name: "Curve" },
     { do: "text.add", as: "title", text: "HIRING", font, fit_w: 650, fill: "#463A96", align: "center", x: 540, y: 290 },
@@ -17,7 +17,7 @@ const plans = (font) => [
     { do: "text.change", layer: "role", text: "GRAPHIC DESIGNER" },
     { do: "layer.move", layer: "role", center_in: "label" },
     { do: "shape.line", as: "arrow", points: [{ x: 700, y: 760 }, { x: 800, y: 650 }, { x: 900, y: 640 }], curved: true, color: "#463A96", width: 3, dash: [9, 6], arrow: true, name: "Arrow" },
-    { do: "photo.place", as: "photo", file: "mikuda-test.jpg", x: 140, y: 640, w: 400, h: 500, name: "Photo" },
+    { do: "photo.place", as: "photo", file: photo, x: 140, y: 640, w: 400, h: 500, name: "Photo" },
     { do: "photo.cutout", layer: "photo" },
     { do: "style.set", layer: "photo", shadow: { color: "#1B1250", opacity: 60, blur: 30, distance: 14 } },
     { do: "layer.adjust", as: "warm", layer: "photo", hue: { hue: 20, saturation: 10 } },
@@ -42,7 +42,7 @@ const plans = (font) => [
     { do: "layer.group", as: "heading", layers: ["title", "role", "label"], name: "Title" },
     { do: "document.read" },
     { do: "document.picture", width: 700 },
-    { do: "document.save_copy", file: "mikuda-test.psd" },
+    { do: "document.save_copy", file: layered },
   ],
   [{ do: "document.open_copy", as: "copy", name: "Mikuda test copy" }],
 ];
@@ -59,7 +59,8 @@ async function selfTest(plansRunner, work, seen = () => {}) {
   const results = [];
   const tried = new Set();
   let picture = null;
-  for (const steps of plans(chooseFont(tools.fonts()))) {
+  const files = ["jpg", "psd"].map((kind) => `mikuda-test-${Date.now()}.${kind}`);
+  for (const steps of plans(chooseFont(tools.fonts()), ...files)) {
     const result = await plansRunner.run({ work, steps }, (step) => {
       tried.add(step.do);
       if (step.jpeg) picture = step.jpeg;
@@ -92,9 +93,10 @@ async function selfTest(plansRunner, work, seen = () => {}) {
   }, { commandName: "Mikuda" });
   made.forEach((id) => tools.mine.delete(id));
   tools.now = null;
+  for (const name of files) await tools.files.remove(name);
   const bad = results.find((result) => result.how !== "finished");
   const untried = Object.keys(COMMANDS).filter((name) => !tried.has(name));
-  return { good: !bad && !untried.length, why: bad && (bad.wrong || `step ${bad.step}: ${bad.why}`), untried, picture, results };
+  return { good: !bad && !untried.length, stopped: !!bad && bad.how === "stopped", why: bad && (bad.wrong || `step ${bad.step}: ${bad.why}`), untried, picture, results };
 }
 
 // Makes whole designs, one after the other, and closes what it made. Saved

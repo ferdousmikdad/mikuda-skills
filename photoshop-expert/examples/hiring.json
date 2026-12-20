@@ -73,7 +73,7 @@
   {"do": "text.add", "as": "place", "text": "Location:\nYOUR CITY", "font": "Arial-BoldMT", "size": 27, "fill": "#FFFFFF", "x": 58, "y": 1070, "name": "Place"},
   {"do": "shape.box", "as": "fade", "x": 58, "y": 1150, "w": 320, "h": 3, "gradient": {"colors": ["#FFFFFF", "#FFFFFF"], "opacity": [100, 0], "angle": 0}, "name": "Fading line"},
   {"do": "text.add", "as": "cv", "text": "Send Your CV", "font": "Arial-BoldMT", "size": 27, "fill": "#FFFFFF", "x": 58, "y": 1174, "name": "What to do"},
-  {"do": "text.add", "as": "phone", "text": "+00 00000 00000", "font": "Arial-BoldMT", "size": 40, "fill": "#FFFFFF", "x": 58, "y": 1212, "name": "Phone"},
+  {"do": "text.add", "as": "phone", "text": "YOUR NUMBER", "font": "Arial-BoldMT", "size": 40, "fill": "#FFFFFF", "x": 58, "y": 1212, "name": "Phone"},
   {"do": "text.add", "as": "salary", "text": "SALARY", "font": "Arial-BoldMT", "size": 30, "fill": "#FFE600", "x": 760, "y": 1178, "name": "Salary"},
   {"do": "text.add", "as": "best", "text": "Best in Industry", "font": "Arial-BoldMT", "fit_w": 262, "fill": "#FFFFFF", "x": 760, "y": 1216, "name": "Salary text"},
   {"do": "layer.group", "as": "contact", "layers": ["place", "fade", "cv", "phone", "salary", "best"], "name": "Contact"},

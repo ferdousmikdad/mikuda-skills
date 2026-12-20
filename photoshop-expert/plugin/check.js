@@ -8,6 +8,7 @@ const refuse = (where, why) => {
 };
 
 const num = (min, max, fallback) => ({
+  tell: `${min}..${max}`,
   fallback,
   check(value, where) {
     if (typeof value !== "number" || !Number.isFinite(value)) refuse(where, "must be a number");
@@ -17,6 +18,7 @@ const num = (min, max, fallback) => ({
 });
 
 const text = (most, fallback) => ({
+  tell: "text",
   fallback,
   check(value, where) {
     if (typeof value !== "string" || !value.trim()) refuse(where, "must be some text");
@@ -26,6 +28,7 @@ const text = (most, fallback) => ({
 });
 
 const yes = (fallback) => ({
+  tell: "true|false",
   fallback,
   check(value, where) {
     if (typeof value !== "boolean") refuse(where, "must be true or false");
@@ -34,6 +37,7 @@ const yes = (fallback) => ({
 });
 
 const one = (choices, fallback) => ({
+  tell: choices.join("|"),
   fallback,
   check(value, where) {
     if (!choices.includes(value)) refuse(where, `must be one of ${choices.join(", ")}`);
@@ -42,6 +46,7 @@ const one = (choices, fallback) => ({
 });
 
 const color = (fallback) => ({
+  tell: "#RRGGBB",
   fallback,
   check(value, where) {
     if (typeof value !== "string" || !/^#[0-9a-f]{6}$/i.test(value)) refuse(where, "must be a colour like #463A96");
@@ -51,6 +56,7 @@ const color = (fallback) => ({
 
 // A layer: the name given with "as", or its number.
 const layer = () => ({
+  tell: "layer",
   check(value, where) {
     const named = typeof value === "string" && /^[\w-]{1,40}$/.test(value);
     if (!named && !(Number.isInteger(value) && value > 0)) refuse(where, "must be a layer's name or number");
@@ -60,6 +66,7 @@ const layer = () => ({
 
 // A file in Mikuda's own folder. Never a path.
 const file = (kinds) => ({
+  tell: `name.${kinds.join("|")}`,
   check(value, where) {
     const fits = typeof value === "string" && /^[\w-][\w. -]{0,80}$/.test(value) && !value.includes("..");
     if (!fits) refuse(where, "must be a plain file name, not a path");
@@ -69,6 +76,7 @@ const file = (kinds) => ({
 });
 
 const list = (item, least, most) => ({
+  tell: `[${item.tell}, ${least} to ${most} of them]`,
   check(value, where) {
     if (!Array.isArray(value)) refuse(where, "must be a list");
     if (value.length < least || value.length > most) refuse(where, `must have ${least} to ${most} things`);
@@ -79,6 +87,9 @@ const list = (item, least, most) => ({
 const must = (kind) => ({ ...kind, needed: true });
 
 const group = (fields) => ({
+  tell: `{${Object.entries(fields)
+    .map(([key, kind]) => `${key}${kind.needed ? "" : "?"}: ${kind.tell}${kind.fallback === undefined ? "" : ` (${kind.fallback})`}`)
+    .join(", ")}}`,
   check(value, where) {
     if (!value || typeof value !== "object" || Array.isArray(value)) refuse(where, "must be a group of values");
     for (const key of Object.keys(value)) {
