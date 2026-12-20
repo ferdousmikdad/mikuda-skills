@@ -31,4 +31,4 @@
 **Mistakes**
 - It floats: the contact shadow is missing, too light or too low.
 - It looks pasted on: light from the wrong side, or brighter whites than the rest. Change it with levels, or take another photo.
-- A bright line round the hair: the old background. Choose a photo with a background near the new colour.
+- A bright line round the hair: the old background. Use photo.edges (see clean-edges), or a photo with a background near the new colour.

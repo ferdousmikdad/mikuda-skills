@@ -1,6 +1,6 @@
 {
   "name": "Photoshop Expert",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "apps": ["photoshop"],
   "titles": [],
   "design": true,

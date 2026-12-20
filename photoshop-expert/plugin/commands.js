@@ -348,6 +348,85 @@ const COMMANDS = {
       return { ...t.made(made, v.name), too_warm_before: tell(seen.its), too_warm_after: tell(after.its) };
     },
   },
+  "photo.edges": {
+    about: "Clean the edge of a cut-out photo, so no light or dark line of its old ground shows: pull the mask in, soften it, and tint the edge with the colour of the design around it. After photo.cutout. A later style.set takes the tint away, so do this last",
+    values: { layer: must(layer()), shrink: num(0, 20, 1), soft: num(0, 20, 1), blend: num(0, 100, 40) },
+    run: async (t, v) => {
+      const it = t.layer(v.layer);
+      await t.select(it);
+      const mask = { _ref: "channel", _enum: "channel", _value: "mask" };
+      try {
+        await t.play({ _obj: "set", _target: [{ _ref: "channel", _property: "selection" }], to: mask });
+      } catch {
+        throw new Refused("that layer has no cutout: use photo.cutout first");
+      }
+      if (!t.selection()) throw new Refused("that layer has no cutout: use photo.cutout first");
+      if (v.shrink) await t.play({ _obj: "contract", by: w.px(v.shrink), selectionModifyEffectAtCanvasBounds: false });
+      if (v.soft) await t.play({ _obj: "feather", radius: w.px(v.soft), selectionModifyEffectAtCanvasBounds: false });
+      if (!t.selection()) throw new Refused("shrink is too much for so small a cutout");
+      await t.play({ _obj: "delete", _target: [mask] });
+      await t.maskFromSelection();
+      if (!v.blend) return t.told(it);
+      // The edge takes on the colour the design has around it.
+      const seen = await t.measure(it);
+      const [r, g, b] = seen ? light.mean(seen.whole) : [128, 128, 128];
+      const hex = `#${[r, g, b].map((each) => Math.round(each).toString(16).padStart(2, "0")).join("")}`;
+      const target = [{ _ref: "property", _property: "layerEffects" }, { _ref: "layer", _id: it.id }];
+      const tint = w.effects({ inner_glow: { color: hex, opacity: v.blend, spread: 0, size: Math.max(2, v.shrink * 2 + v.soft) } });
+      tint.innerGlow.mode = w.pick("blendMode", "normal");
+      const there = (await t.play({ _obj: "get", _target: target })).layerEffects;
+      await t.play({ _obj: "set", _target: target, to: there ? { ...there, innerGlow: tint.innerGlow } : tint });
+      return { ...t.told(it), edge: hex };
+    },
+  },
+  "effect.glass": {
+    about: "A glass box: what lies behind it shows through, blurred, under a light tint with a thin bright edge and a soft shadow. Make it after everything that should show through it",
+    values: {
+      x: must(place()), y: must(place()), w: must(size()), h: must(size()), round: num(0, BIG, 24), blur: num(1, 250, 30),
+      tint: color("#FFFFFF"), tint_opacity: num(0, 100, 12), edge: num(0, 20, 1.5), shadow: num(0, 100, 25), name: text(80, "Glass"),
+    },
+    run: async (t, v) => {
+      const doc = await t.front();
+      const shown = (list) => {
+        for (const each of list) {
+          if (!each.visible) continue;
+          const found = each.layers ? shown(each.layers) : each;
+          if (found) return found;
+        }
+        return null;
+      };
+      const top = shown(doc.layers);
+      if (!top) throw new Refused("there is nothing yet to show through the glass");
+      // What can be seen now, as one layer, blurred. No clipboard is used.
+      await t.select(top);
+      let behind = await t.make({ _obj: "mergeVisible", duplicate: true });
+      behind.name = `${v.name} behind`;
+      behind = await t.smart(behind);
+      await t.select(behind);
+      await t.play({ _obj: "gaussianBlur", radius: w.px(v.blur) });
+      const round = Math.min(v.round, v.w / 2, v.h / 2);
+      const base = await t.make(w.makeShape(w.box(v, round), { fill: v.tint }, null));
+      base.name = `${v.name} shape`;
+      if (v.shadow) {
+        await t.play({
+          _obj: "set", _target: [{ _ref: "property", _property: "layerEffects" }, { _ref: "layer", _id: base.id }],
+          to: w.effects({ shadow: { color: "#000000", opacity: v.shadow, angle: 90, distance: Math.round(v.h / 40), spread: 0, blur: Math.min(250, Math.round(v.h / 10)) } }),
+        });
+      }
+      await t.clip(behind, base);
+      const face = await t.make(w.makeShape(w.box(v, round), { fill: v.tint }, null));
+      face.name = `${v.name} tint`;
+      face.fillOpacity = v.tint_opacity;
+      if (v.edge) {
+        await t.play({
+          _obj: "set", _target: [{ _ref: "property", _property: "layerEffects" }, { _ref: "layer", _id: face.id }],
+          to: w.effects({ stroke: { color: "#FFFFFF", size: Math.max(1, Math.round(v.edge)), where: "inside", opacity: 45 } }),
+        });
+      }
+      const made = await t.group([face, base], v.name);
+      return t.made(made, v.name);
+    },
+  },
   "layer.fit": {
     about: "Pull the 4 corners of a picture to 4 places: a screen, a poster on a wall. From top left, round with the clock. Before any mask or colour change. It becomes plain dots, and its number changes",
     values: { layer: must(layer()), corners: must(list(group({ x: must(place()), y: must(place()) }), 4, 4)) },

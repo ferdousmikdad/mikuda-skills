@@ -133,6 +133,11 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false, co
     },
     set(d) {
       if (d.to._obj === "layerEffects") byId(d._target).effects = d.to;
+      else if (d.to._ref === "channel") {
+        const it = app.activeDocument.activeLayers[0];
+        if (!it.masked) throw new Error("pretend: no mask");
+        app.activeDocument.selection.bounds = { ...it.at };
+      }
       else if (d.to._obj === "paint") app.activeDocument.selection.bounds = { left: 0, top: 0, right: 90, bottom: 90 };
       else if (d.to._obj === "polygon") {
         const xs = d.to.points.map((each) => value(each.horizontal));
@@ -170,6 +175,11 @@ function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false, co
     contract() {},
     ungroup(d) { byId(d._target).isClippingMask = false; },
     feather() {}, gaussianBlur() {}, motionBlur() {},
+    mergeVisible: () => void add(LayerKind.NORMAL, "Merged"),
+    delete(d) {
+      if (d._target[0]._value !== "mask") throw new Error("pretend: deletes only masks");
+      app.activeDocument.activeLayers[0].masked = false;
+    },
   };
 
   const image = (dot, components) => ({

@@ -5,7 +5,7 @@ const { COMMANDS } = require("./commands.js");
 
 // Both sides must speak the same way. Changed only when messages change.
 const SPEAKS = 1;
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 
 const commandsInWords = () =>
   [

@@ -185,7 +185,7 @@ test("a curve goes through its points and an arrow looks along it", () => {
 });
 
 test("every command has words for the brain, and none runs free code", () => {
-  assert.equal(Object.keys(COMMANDS).length, 29);
+  assert.equal(Object.keys(COMMANDS).length, 31);
   for (const [name, command] of Object.entries(COMMANDS)) assert.ok(command.about && command.values, name);
   for (const name of fs.readdirSync(folder).filter((each) => each.endsWith(".js"))) {
     assert.doesNotMatch(fs.readFileSync(path.join(folder, name), "utf8"), /\beval\(|new Function|AdobeScriptAutomation/, name);
@@ -313,4 +313,40 @@ test("masks by points, corners and plain grounds say what is wrong", async () =>
   assert.equal(big.how, "finished", big.why);
   const spots = world.log.played.filter((each) => each.to && each.to._obj === "paint").flatMap((each) => [each.to.horizontal._value, each.to.vertical._value]);
   assert.ok(spots.length === 8 && spots.every((each) => each > 0 && each < 1000));
+});
+
+test("a cutout's edge is pulled in, softened and tinted, and only a cutout's", async () => {
+  const { ps, plans, log } = start({ colours: { all: [20, 30, 90] } });
+  const result = await plans.run({ work: 1, steps: [
+    fresh, box("a"), { do: "photo.cutout", layer: "a" }, { do: "style.set", layer: "a", shadow: {} },
+    { do: "photo.edges", layer: "a", shrink: 2, soft: 1 },
+  ] });
+  assert.equal(result.how, "finished", result.why);
+  const played = log.played.map((each) => each._obj);
+  assert.ok(["contract", "feather", "delete"].every((each) => played.includes(each)));
+  assert.equal(result.done[4].edge, "#141e5a");
+  const it = ps.app.activeDocument.layers[0];
+  assert.ok(it.masked);
+  // The shadow it had stays; the edge is tinted in normal mode.
+  assert.ok(it.effects.dropShadow && it.effects.innerGlow);
+  assert.equal(it.effects.innerGlow.mode._value, "normal");
+  const none = await plans.run({ work: 2, steps: [box("b"), { do: "photo.edges", layer: "b" }] });
+  assert.match(none.why, /no cutout/);
+});
+
+test("glass shows what is behind it, blurred, clipped in its box, in one group", async () => {
+  const { ps, plans, log } = start();
+  const result = await plans.run({ work: 1, steps: [
+    fresh, box("a", { name: "A" }), { do: "effect.glass", as: "glass", x: 50, y: 50, w: 300, h: 200, name: "Card" },
+    box("after", { name: "After" }),
+  ] });
+  assert.equal(result.how, "finished", result.why);
+  assert.ok(log.played.some((each) => each._obj === "mergeVisible" && each.duplicate));
+  assert.ok(log.played.some((each) => each._obj === "gaussianBlur"));
+  const { layers } = ps.app.activeDocument;
+  const seen = (list) => list.map((each) => `${each.name}${each.isClippingMask ? "*" : ""}`);
+  assert.deepEqual(seen(layers), ["After", "Card", "A", "Background"]);
+  assert.deepEqual(seen(layers[1].layers), ["Card tint", "Card behind*", "Card shape"]);
+  assert.equal(layers[1].layers[0].fillOpacity, 12);
+  assert.ok(layers[1].layers[0].effects.frameFX && layers[1].layers[2].effects.dropShadow);
 });
