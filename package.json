@@ -1,0 +1,9 @@
+{
+  "name": "mikuda-skills",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "live": "node tools/live.js"
+  }
+}

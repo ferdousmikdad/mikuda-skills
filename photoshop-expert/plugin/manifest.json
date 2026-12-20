@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 5,
+  "id": "com.mikuda.photoshop",
+  "name": "Mikuda",
+  "version": "0.1.0",
+  "main": "index.html",
+  "host": { "app": "PS", "minVersion": "26.0.0", "data": { "apiVersion": 2 } },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "mikuda",
+      "label": { "default": "Mikuda" },
+      "minimumSize": { "width": 260, "height": 320 },
+      "preferredDockedSize": { "width": 300, "height": 520 }
+    }
+  ]
+}

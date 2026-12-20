@@ -1,0 +1,218 @@
+// The small steps the commands are made of, on the real Photoshop.
+
+const { Refused } = require("./check.js");
+const w = require("./words.js");
+
+const busy = "Photoshop is busy: close the open box or finish typing, then try again";
+
+class Tools {
+  // `ps` is Photoshop, `files` is Mikuda's own folder.
+  constructor(ps, files) {
+    this.ps = ps;
+    this.files = files;
+    // Only documents Mikuda made or copied, with the names given by "as".
+    this.mine = new Map();
+    this.now = null;
+  }
+
+  doc() {
+    const doc = [...this.ps.app.documents].find((each) => each.id === this.now);
+    if (!doc || !this.mine.has(this.now)) throw new Refused("no document of Mikuda's is open: use document.new or document.open_copy first");
+    return doc;
+  }
+
+  async front() {
+    const doc = this.doc();
+    const active = this.ps.app.activeDocument;
+    if (!active || active.id !== doc.id) this.ps.app.activeDocument = doc;
+    return doc;
+  }
+
+  take(doc) {
+    this.mine.set(doc.id, new Map());
+    this.now = doc.id;
+    return doc;
+  }
+
+  async newDocument(name, width, height) {
+    const doc = await this.ps.app.documents.add({
+      name, width, height, resolution: 72, mode: "RGBColorMode", fill: "transparent",
+    });
+    return this.take(doc);
+  }
+
+  async copyFront(name) {
+    const front = this.ps.app.activeDocument;
+    if (!front) throw new Refused("no document is open in Photoshop");
+    return this.take(await front.duplicate(name));
+  }
+
+  find(test, layers = this.doc().layers) {
+    for (const each of layers) {
+      if (test(each)) return each;
+      const inside = each.layers && this.find(test, each.layers);
+      if (inside) return inside;
+    }
+    return null;
+  }
+
+  layer(which) {
+    const id = typeof which === "number" ? which : this.mine.get(this.doc().id).get(which);
+    const it = id !== undefined && this.find((each) => each.id === id);
+    if (!it) throw new Refused(`there is no layer ${JSON.stringify(which)}`);
+    return it;
+  }
+
+  name(as, id) {
+    this.mine.get(this.doc().id).set(as, id);
+  }
+
+  where(it) {
+    const b = it.boundsNoEffects || it.bounds;
+    return { x: b.left, y: b.top, w: b.right - b.left, h: b.bottom - b.top };
+  }
+
+  told(it) {
+    return { id: it.id, name: it.name, ...this.where(it) };
+  }
+
+  made(it, name) {
+    it.name = name;
+    return this.told(it);
+  }
+
+  async play(words) {
+    const [answer] = await this.ps.action.batchPlay([{ ...words, _options: { dialogOptions: "dontDisplay" } }], {});
+    if (answer && answer._obj === "error") throw new Error(answer.message || `Photoshop refused ${words._obj}`);
+    return answer || {};
+  }
+
+  // Make something, and put it in front of everything.
+  async make(words) {
+    const doc = await this.front();
+    const before = new Set();
+    this.find((each) => void before.add(each.id));
+    await this.play(words);
+    const it = this.find((each) => !before.has(each.id));
+    if (!it) throw new Error("Photoshop made nothing");
+    if (doc.layers[0].id !== it.id) await this.put(it, doc.layers[0], true);
+    return it;
+  }
+
+  async select(it) {
+    await this.front();
+    await this.play({ _obj: "select", _target: w.byId(it.id), makeVisible: false });
+  }
+
+  async put(it, other, above) {
+    const to = this.ps.constants.ElementPlacement;
+    await it.move(other, above ? to.PLACEBEFORE : to.PLACEAFTER);
+  }
+
+  async group(layers, name) {
+    const doc = await this.front();
+    return doc.createLayerGroup({ name, fromLayers: layers });
+  }
+
+  async clip(it, below) {
+    await this.put(it, below, true);
+    await this.select(it);
+    if (!it.isClippingMask) await this.play({ _obj: "groupEvent", _target: w.byId(it.id) });
+  }
+
+  async transform(it, wide, tall, turn, dx, dy) {
+    await this.select(it);
+    await this.play({
+      _obj: "transform", _target: w.byId(it.id),
+      freeTransformCenterState: w.pick("quadCenterState", "QCSAverage"),
+      offset: { _obj: "offset", horizontal: w.px(dx), vertical: w.px(dy) },
+      width: w.percent(wide), height: w.percent(tall), angle: w.degrees(turn),
+      interpolation: w.pick("interpolationType", "bicubicAutomatic"),
+    });
+  }
+
+  turn(it, wide, turn, tall = wide) {
+    return this.transform(it, wide, tall, turn, 0, 0);
+  }
+
+  async shift(it, dx, dy) {
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+    await this.transform(it, 100, 100, 0, dx, dy);
+  }
+
+  async centre(it, x, y) {
+    const now = this.where(it);
+    await this.shift(it, x - now.x - now.w / 2, y - now.y - now.h / 2);
+  }
+
+  selection() {
+    const b = this.doc().selection.bounds;
+    return b && b.right > b.left ? b : null;
+  }
+
+  async maskFromSelection() {
+    await this.play({
+      _obj: "make", new: { _class: "channel" }, at: { _ref: "channel", _enum: "channel", _value: "mask" },
+      using: w.pick("userMaskEnabled", "revealSelection"),
+    });
+  }
+
+  // A Smart Object has another number, so names follow it.
+  async smart(it) {
+    if (it.kind === this.ps.constants.LayerKind.SMARTOBJECT) return it;
+    const { id: old, name } = it;
+    await this.select(it);
+    await this.play({ _obj: "newPlacedLayer" });
+    const made = this.doc().activeLayers[0];
+    made.name = name;
+    const names = this.mine.get(this.doc().id);
+    for (const [as, id] of names) if (id === old) names.set(as, made.id);
+    return made;
+  }
+
+  mode(name) {
+    return this.ps.constants.BlendMode[name.toUpperCase()];
+  }
+
+  fonts() {
+    return [...this.ps.app.fonts];
+  }
+
+  needFont(font) {
+    const all = this.fonts();
+    if (all.some((each) => each.postScriptName === font)) return;
+    const family = font.split("-")[0].toLowerCase();
+    const near = all.filter((each) => each.postScriptName.toLowerCase().startsWith(family)).slice(0, 5);
+    throw new Refused(`the font ${font} is not here. ${near.length ? `Near: ${near.map((each) => each.postScriptName).join(", ")}` : "Use fonts.list"}`);
+  }
+
+  async placeFile(name) {
+    const token = await this.files.token(name);
+    return this.make({ _obj: "placeEvent", null: { _path: token, _kind: "local" }, linked: false });
+  }
+
+  async save(name, kind, quality) {
+    const doc = await this.front();
+    const entry = await this.files.create(name);
+    if (kind === "psd") await doc.saveAs.psd(entry, { embedColorProfile: true }, true);
+    else if (kind === "png") await doc.saveAs.png(entry, {}, true);
+    else await doc.saveAs.jpg(entry, { quality }, true);
+    return { file: name };
+  }
+
+  async picture(width) {
+    const doc = this.doc();
+    const { imaging } = this.ps;
+    const got = await imaging.getPixels({
+      documentID: doc.id, targetSize: { width: Math.round(Math.min(width, doc.width)) }, applyAlpha: true, componentSize: 8,
+    });
+    try {
+      const jpeg = await imaging.encodeImageData({ imageData: got.imageData, base64: true });
+      return { width: got.imageData.width, height: got.imageData.height, jpeg };
+    } finally {
+      got.imageData.dispose();
+    }
+  }
+}
+
+module.exports = { Tools, busy };

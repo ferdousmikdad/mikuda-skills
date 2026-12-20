@@ -1,0 +1,175 @@
+// A pretend Photoshop: documents, layers and places, and no pixels. It
+// refuses what it does not know, so a wrong word is noticed.
+
+const LayerKind = { NORMAL: "pixel", SMARTOBJECT: "smartObject", TEXT: "text", GROUP: "group", SOLIDFILL: "solidColor" };
+const ElementPlacement = { PLACEBEFORE: "before", PLACEAFTER: "after" };
+const BlendMode = Object.fromEntries(
+  ["NORMAL", "MULTIPLY", "SCREEN", "OVERLAY", "SOFTLIGHT", "HARDLIGHT", "DARKEN", "LIGHTEN", "COLOR", "LUMINOSITY"].map((key) => [key, key]),
+);
+
+function pretend({ fonts = ["Poppins-Bold"], onPlay = () => {}, busy = false } = {}) {
+  let next = 1;
+  const docs = [];
+  const log = { played: [], history: [], saved: [], disposed: 0 };
+  const app = {
+    documents: docs, activeDocument: null,
+    fonts: fonts.map((each) => ({ postScriptName: each, name: each.replace("-", " ") })),
+  };
+
+  class Layer {
+    constructor(doc, kind, name, at) {
+      Object.assign(this, { id: next++, doc, kind, name, visible: true, opacity: 100, effects: null, isClippingMask: false, masked: false });
+      this.at = at || { left: 0, top: 0, right: doc.width, bottom: doc.height };
+      if (kind === LayerKind.TEXT) this.textItem = { contents: "" };
+    }
+    get boundsNoEffects() { return { ...this.at }; }
+    home() {
+      const look = (list) => (list.includes(this) ? list : list.map((each) => each.layers && look(each.layers)).find(Boolean));
+      return look(this.doc.layers);
+    }
+    out() { const home = this.home(); home.splice(home.indexOf(this), 1); }
+    async delete() { this.out(); }
+    async duplicate() {
+      const copy = new Layer(this.doc, this.kind, `${this.name} copy`, { ...this.at });
+      const home = this.home();
+      home.splice(home.indexOf(this), 0, copy);
+      return copy;
+    }
+    async move(other, how) {
+      this.out();
+      const home = other.home();
+      home.splice(home.indexOf(other) + (how === "after" ? 1 : 0), 0, this);
+    }
+  }
+
+  class Doc {
+    constructor(name, width, height) {
+      Object.assign(this, { id: next++, name, width, height, resolution: 72, layers: [], activeLayers: [], selection: { bounds: null } });
+      docs.push(this);
+      app.activeDocument = this;
+    }
+    async createLayerGroup({ name, fromLayers }) {
+      const it = new Layer(this, LayerKind.GROUP, name);
+      fromLayers[0].home().splice(0, 0, it);
+      fromLayers.forEach((each) => each.out());
+      it.layers = [...fromLayers];
+      return it;
+    }
+    async duplicate(name) {
+      const copy = new Doc(name, this.width, this.height);
+      copy.layers = this.layers.map((each) => new Layer(copy, each.kind, each.name, { ...each.at }));
+      return copy;
+    }
+    async closeWithoutSaving() {
+      docs.splice(docs.indexOf(this), 1);
+      app.activeDocument = docs[docs.length - 1] || null;
+    }
+    get saveAs() {
+      const save = (kind) => async (entry, _options, asCopy) => { log.saved.push({ kind, name: entry.name, asCopy }); };
+      return { psd: save("psd"), png: save("png"), jpg: save("jpg") };
+    }
+  }
+
+  docs.add = async ({ name, width, height }) => {
+    const doc = new Doc(name, width, height);
+    doc.layers.push(new Layer(doc, LayerKind.NORMAL, "Layer 1"));
+    return doc;
+  };
+
+  const value = (unit) => unit._value;
+  const add = (kind, name, at) => {
+    const doc = app.activeDocument;
+    const it = new Layer(doc, kind, name, at);
+    const active = doc.activeLayers[0];
+    const home = active && active.home() ? active.home() : doc.layers;
+    home.splice(active ? Math.max(0, home.indexOf(active)) : 0, 0, it);
+    doc.activeLayers = [it];
+    return it;
+  };
+  const byId = (target) => {
+    const id = target.find((each) => each._id)._id;
+    const look = (list) => { for (const each of list) { if (each.id === id) return each; const inside = each.layers && look(each.layers); if (inside) return inside; } return null; };
+    return look(app.activeDocument.layers);
+  };
+  const box = (shape) => ({ left: value(shape.left), top: value(shape.top), right: value(shape.right), bottom: value(shape.bottom) });
+
+  const does = {
+    make(d) {
+      if (d.new) { app.activeDocument.activeLayers[0].masked = true; app.activeDocument.selection.bounds = null; return; }
+      const made = d.using;
+      if (made._obj === "contentLayer") {
+        let at;
+        if (made.shape && made.shape._obj === "pathClass") {
+          const points = made.shape.pathComponents[0].subpathListKey[0].points.map((each) => each.anchor);
+          const xs = points.map((each) => value(each.horizontal));
+          const ys = points.map((each) => value(each.vertical));
+          at = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+        } else if (made.shape) at = box(made.shape);
+        add(LayerKind.SOLIDFILL, "Shape", at);
+      } else if (made._obj === "textLayer") {
+        const { size } = made.textStyleRange[0].textStyle;
+        const wide = made.textKey.length * value(size) * 0.6;
+        add(LayerKind.TEXT, "Text", { left: 0, top: -value(size), right: wide, bottom: 0 }).textItem.contents = made.textKey;
+      } else if (made._obj === "adjustmentLayer") add("adjustment", "Adjustment");
+      else throw new Error(`pretend: cannot make ${made._obj}`);
+    },
+    set(d) {
+      if (d.to._obj === "layerEffects") byId(d._target).effects = d.to;
+      else app.activeDocument.selection.bounds = box(d.to);
+    },
+    get: (d) => ({ layerEffects: byId(d._target).effects }),
+    select(d) { app.activeDocument.activeLayers = [byId(d._target)]; },
+    transform(d) {
+      const it = byId(d._target);
+      const { left, top, right, bottom } = it.at;
+      const [x, y] = [(left + right) / 2 + value(d.offset.horizontal), (top + bottom) / 2 + value(d.offset.vertical)];
+      const [wide, tall] = [((right - left) * value(d.width)) / 200, ((bottom - top) * value(d.height)) / 200];
+      it.at = { left: x - wide, right: x + wide, top: y - tall, bottom: y + tall };
+    },
+    placeEvent: () => void add(LayerKind.SMARTOBJECT, "Placed", { left: 90, top: 25, right: 990, bottom: 1325 }),
+    autoCutout: () => { app.activeDocument.selection.bounds = { left: 10, top: 10, right: 50, bottom: 50 }; },
+    newPlacedLayer() {
+      const old = app.activeDocument.activeLayers[0];
+      const it = new Layer(old.doc, LayerKind.SMARTOBJECT, old.name, { ...old.at });
+      const home = old.home();
+      home.splice(home.indexOf(old), 1, it);
+      app.activeDocument.activeLayers = [it];
+    },
+    groupEvent(d) { byId(d._target).isClippingMask = true; },
+    feather() {}, gaussianBlur() {}, motionBlur() {},
+  };
+
+  const ps = {
+    app,
+    constants: { LayerKind, ElementPlacement, BlendMode },
+    core: {
+      async executeAsModal(job) {
+        if (busy) throw Object.assign(new Error("modal"), { number: 9 });
+        return job({
+          isCancelled: false,
+          hostControl: {
+            async suspendHistory({ documentID }) { log.history.push(`hold ${documentID}`); return documentID; },
+            async resumeHistory(id, keep) { log.history.push(`release ${id} ${keep}`); },
+          },
+        });
+      },
+    },
+    action: {
+      async batchPlay([d]) {
+        log.played.push(d);
+        const changed = onPlay(d, app);
+        if (changed) return [changed];
+        if (!does[d._obj]) throw new Error(`pretend: does not know ${d._obj}`);
+        return [does[d._obj](d) || {}];
+      },
+    },
+    imaging: {
+      getPixels: async () => ({ imageData: { width: 10, height: 10, dispose() { log.disposed += 1; } } }),
+      encodeImageData: async () => "cGljdHVyZQ==",
+    },
+  };
+  const files = { token: async (name) => `token ${name}`, create: async (name) => ({ name }) };
+  return { ps, files, log, Doc, Layer };
+}
+
+module.exports = { pretend };

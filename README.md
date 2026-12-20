@@ -1,0 +1,34 @@
+# Mikuda skills
+
+Extra skills for [Mikuda](https://github.com/ferdousmikdad/Mikuda), for those who want them.
+
+| Skill | What it does | State |
+|---|---|---|
+| `photoshop-expert` | Studies a banner and builds a new one like it in Photoshop | Being built: the plugin's first 25 commands. No guide, and no connection to Mikuda yet |
+
+The plan is in Mikuda's repo, in `docs/skills`.
+
+## The Photoshop plugin
+
+`photoshop-expert/plugin`, for Photoshop 2025 (26.0) and newer. It works only in documents it made or copied, never saves over a file, uses no network, and has no command that runs free code.
+
+**Try it with a panel:** install Adobe's UXP Developer Tool from Creative Cloud, choose Add Plugin, pick `photoshop-expert/plugin/manifest.json`, then Load. In Photoshop open Plugins > Mikuda and press Test.
+
+**Try it without a panel:** `node tools/live.js`, then open `out/live.psjs` in Photoshop and allow it. The answer is in `out/result.json`.
+
+Both make a sample in a new document and close it without saving.
+
+| File | What is in it |
+|---|---|
+| `commands.js` | Every command and its allowed values |
+| `check.js` | Refuses wrong values |
+| `words.js` | Photoshop's own words for shapes, text and styles |
+| `tools.js` | Small steps the commands share |
+| `plan.js` | Runs many commands as one plan, with Stop |
+| `selftest.js` | The test behind the Test button |
+
+## Tests
+
+`npm test` needs only Node. It uses a pretend Photoshop, and no real files.
+
+MIT licence.
