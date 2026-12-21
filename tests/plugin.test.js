@@ -353,16 +353,15 @@ test("glass shows what is behind it, blurred, clipped in its box, in one group",
 
 test("with a photo, the test then makes the banner, which stays open and is Mikuda's", async () => {
   const { ps, plans, log } = start();
-  const result = await selfTest(plans, 1, () => {}, "mikuda-test-person.jpg");
+  const result = await selfTest(plans, 1, () => {}, "mikuda-test-person.jpg", "mikuda-test-logo.png");
   assert.equal(result.why, undefined);
   assert.ok(result.good && result.banner);
   assert.deepEqual(ps.app.documents.map((each) => each.name), ["Mikuda by Ferdous Mikdad"]);
   const names = ps.app.activeDocument.layers.map((each) => each.name);
-  for (const part of ["Maker", "Card", "Title", "Top", "Ferdous", "Mikuda face", "Mikuda glow"]) assert.ok(names.includes(part), part);
+  for (const part of ["Maker", "Card", "Title", "Top", "Ferdous", "Mikuda face", "Dark below"]) assert.ok(names.includes(part), part);
   assert.ok(plans.tools.mine.has(ps.app.activeDocument.id));
   assert.ok(log.saved.every((each) => each.asCopy), "the banner is never saved");
-  // The cloud closes on itself.
-  const { cloud } = require(path.join(folder, "selftest.js"));
-  const points = cloud(0, 0, 100);
-  assert.deepEqual(points[0], points.at(-1));
+  // Without the logo, no banner: the test alone.
+  const alone = await selfTest(start().plans, 1, () => {}, "mikuda-test-person.jpg");
+  assert.ok(alone.good && !alone.banner);
 });

@@ -64,55 +64,42 @@ const chooseFont = (fonts, wanted = ["Poppins-Bold", "Arial-BoldMT", "Helvetica-
   return wanted.find((each) => names.includes(each)) || names[0];
 };
 
-// A cloud like Mikuda's face, as points round (x, y): wide bumps, then back
-// to the start.
-const cloud = (x, y, r) => {
-  const points = [];
-  for (let at = 0; at < 32; at += 1) {
-    const turn = (at / 32) * Math.PI * 2;
-    const far = r * (0.9 + 0.1 * Math.cos(turn * 8));
-    points.push({ x: Math.round(x + Math.cos(turn) * far * 1.08), y: Math.round(y + Math.sin(turn) * far) });
-  }
-  return [...points, points[0]];
-};
-
-// The Test's banner: the maker of Mikuda, in front of Mikuda's face drawn as a
-// soft glowing line. Made only when Mikuda gave the photo; it stays open.
-const banner = (fonts, person) => {
+// The Test's banner: the maker of Mikuda, in front of Mikuda's own face,
+// large and glowing. Made only when Mikuda gave both pictures; it stays open.
+const banner = (fonts, person, logo) => {
   const bold = chooseFont(fonts, ["HelveticaNeue-Bold", "Poppins-Bold", "Arial-BoldMT"]);
   const plain = chooseFont(fonts, ["HelveticaNeue", "Poppins-Regular", "ArialMT", "Helvetica"]);
   const serif = chooseFont(fonts, ["Didot-Italic", "PlayfairDisplay-Italic", "Georgia-Italic", "TimesNewRomanPS-ItalicMT", "Times-Italic"]);
-  const light = "#E9F5FF";
   return [
     { do: "document.new", as: "ground", width: 1080, height: 1350, name: "Mikuda by Ferdous Mikdad", fill: "#0C0C0E" },
     { do: "shape.ellipse", as: "lamp", x: 420, y: -520, w: 1200, h: 1100, fill: "#55555C", name: "Light" },
     { do: "layer.blur", layer: "lamp", radius: 240 },
-    { do: "shape.line", as: "face", points: cloud(540, 560, 430), curved: true, color: light, width: 22, name: "Mikuda line" },
-    { do: "shape.ellipse", as: "eye1", x: 352, y: 470, w: 44, h: 96, fill: light, name: "Left eye" },
-    { do: "shape.ellipse", as: "eye2", x: 684, y: 470, w: 44, h: 96, fill: light, name: "Right eye" },
-    { do: "layer.group", as: "logo", layers: ["face", "eye1", "eye2"], name: "Mikuda face" },
+    // Mikuda's face shows above the head; the person covers the rest.
+    { do: "photo.place", as: "logo", file: logo, x: 230, y: 60, w: 620, h: 620, name: "Mikuda" },
     { do: "layer.copy", as: "halo", layer: "logo", name: "Mikuda glow" },
     { do: "layer.order", layer: "halo", below: "logo" },
-    { do: "layer.blur", layer: "halo", radius: 60 },
-    { do: "style.set", layer: "halo", color: { color: "#3FA2FF" } },
-    { do: "layer.blend", layer: "halo", mode: "screen", opacity: 95 },
-    { do: "layer.blur", layer: "logo", radius: 7 },
-    { do: "style.set", layer: "logo", glow: { color: "#5AB8FF", opacity: 70, size: 40 } },
-    { do: "photo.place", as: "me", file: person, x: -10, y: -60, w: 1100, h: 1100, fit: "cover", name: "Ferdous" },
+    { do: "layer.blur", layer: "halo", radius: 70 },
+    { do: "layer.blend", layer: "halo", mode: "screen", opacity: 90 },
+    { do: "layer.blur", layer: "logo", radius: 2 },
+    { do: "style.set", layer: "logo", glow: { color: "#5AB8FF", opacity: 55, size: 60 } },
+    { do: "layer.group", as: "face", layers: ["logo", "halo"], name: "Mikuda face" },
+    { do: "photo.place", as: "me", file: person, x: 60, y: 250, w: 960, h: 960, fit: "cover", name: "Ferdous" },
     { do: "photo.cutout", layer: "me" },
     { do: "photo.match", layer: "me", strength: 60 },
     { do: "layer.adjust", layer: "me", hue: { saturation: -35 }, name: "Calm colour" },
     { do: "layer.adjust", layer: "me", curve: [{ from: 0, to: 0 }, { from: 64, to: 48 }, { from: 190, to: 200 }, { from: 255, to: 255 }], name: "Contrast" },
     { do: "photo.edges", layer: "me", shrink: 1, soft: 1, blend: 55 },
-    { do: "shape.box", as: "fade", x: 0, y: 760, w: 1080, h: 590, gradient: { colors: ["#0C0C0E", "#0C0C0E"], opacity: [92, 0], angle: 90 }, name: "Dark below" },
+    // Dark below, with a soft top: the photo's lower edge never shows.
+    { do: "shape.box", as: "fade", x: -100, y: 1060, w: 1280, h: 400, fill: "#0C0C0E", name: "Dark below" },
+    { do: "layer.blur", layer: "fade", radius: 90 },
     { do: "text.add", as: "left", text: "MIKUDA", font: plain, size: 22, fill: "#D6D6D6", x: 88, y: 92 },
     { do: "text.add", as: "right", text: "VOICE ASSISTANT", font: plain, size: 22, fill: "#D6D6D6", align: "right", x: 992, y: 92 },
-    { do: "text.add", as: "say", text: "TALK TO YOUR COMPUTER. MIKUDA CLICKS,\rTYPES, FINDS AND DESIGNS FOR YOU", font: plain, size: 33, leading: 1.15, fill: "#F2F2F2", align: "center", x: 540, y: 800 },
-    { do: "text.add", as: "title", text: "Meet\rMikuda.", font: serif, size: 190, leading: 0.85, fill: "#FFFFFF", align: "center", x: 540, y: 885 },
+    { do: "text.add", as: "say", text: "TALK TO YOUR COMPUTER. MIKUDA CLICKS,\rTYPES, FINDS AND DESIGNS FOR YOU", font: plain, size: 32, leading: 1.15, fill: "#F2F2F2", align: "center", x: 540, y: 935 },
+    { do: "text.add", as: "title", text: "Meet Mikuda.", font: serif, fit_w: 820, fill: "#FFFFFF", align: "center", x: 540, y: 1020 },
     { do: "style.set", layer: "title", gradient: { colors: ["#8A8A8A", "#FFFFFF"], angle: 0 } },
-    { do: "effect.glass", as: "card", x: 330, y: 1168, w: 420, h: 78, round: 10, blur: 18, tint_opacity: 10, edge: 1, shadow: 0, name: "Glass card" },
-    { do: "shape.line", as: "mark", points: cloud(382, 1207, 20), curved: true, color: "#FFFFFF", width: 3, name: "Small Mikuda" },
-    { do: "text.add", as: "card_words", text: "Just say what you need.\rMikuda does it on your computer.", font: plain, size: 21, leading: 1.2, fill: "#FFFFFF", align: "center", x: 568, y: 1180 },
+    { do: "effect.glass", as: "card", x: 320, y: 1168, w: 440, h: 78, round: 10, blur: 18, tint_opacity: 10, edge: 1, shadow: 0, name: "Glass card" },
+    { do: "photo.place", as: "mark", file: logo, x: 334, y: 1180, w: 54, h: 54, name: "Small Mikuda" },
+    { do: "text.add", as: "card_words", text: "Just say what you need.\rMikuda does it on your computer.", font: plain, size: 21, leading: 1.2, fill: "#FFFFFF", align: "center", x: 572, y: 1180 },
     { do: "shape.line", as: "rule", points: [{ x: 80, y: 1268 }, { x: 1000, y: 1268 }], color: "#4A4A50", width: 1.5, name: "Line" },
     { do: "photo.place", as: "small_me", file: person, x: 82, y: 1286, w: 42, h: 42, fit: "cover", name: "Small photo" },
     { do: "layer.mask", layer: "small_me", shape: "ellipse", x: 82, y: 1286, w: 42, h: 42 },
@@ -127,7 +114,7 @@ const banner = (fonts, person) => {
   ];
 };
 
-async function selfTest(plansRunner, work, seen = () => {}, person = null) {
+async function selfTest(plansRunner, work, seen = () => {}, person = null, logo = null) {
   const { tools, ps } = plansRunner;
   const front = ps.app.activeDocument;
   const made = [];
@@ -173,8 +160,8 @@ async function selfTest(plansRunner, work, seen = () => {}, person = null) {
   const untried = Object.keys(COMMANDS).filter((name) => !tried.has(name));
   // Then the banner, which the person keeps and can change.
   let made_banner = false;
-  if (!bad && !untried.length && person) {
-    const result = await plansRunner.run({ work, steps: banner(tools.fonts(), person) }, (step) => {
+  if (!bad && !untried.length && person && logo) {
+    const result = await plansRunner.run({ work, steps: banner(tools.fonts(), person, logo) }, (step) => {
       if (step.jpeg) picture = step.jpeg;
       seen(step);
     });
@@ -209,4 +196,4 @@ async function tryDesigns(runner, designs, work) {
   return { good: !bad, why: bad && `step ${bad.step}: ${bad.why}`, untried: [], seconds: (Date.now() - started) / 1000, picture, results };
 }
 
-module.exports = { selfTest, tryDesigns, plans, banner, cloud };
+module.exports = { selfTest, tryDesigns, plans, banner };
